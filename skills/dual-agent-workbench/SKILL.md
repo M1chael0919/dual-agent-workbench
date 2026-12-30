@@ -21,7 +21,7 @@ Distilled from **380 Codex threads (5,393 turns, 2026-07-02 → 2026-12-29)** + 
    - **Treat chat sessions as disposable relays, not permanent state**: persist state in `.ai-tasks/<slug>/`, keep **at most 1 active session per sticky note at a time**, and start a fresh session (archiving the previous one) whenever switching phases (e.g., investigation/plan -> implementation/deploy) or before context fills past ~50% (to prevent context-compaction intelligence drop — 349 compactions observed historically). Route quick ad-hoc lookups to a single scratch session instead of spawning 1-turn orphan threads in project workspaces.
 2. **Zero Human Copy-Paste**:
    - NEVER ask Michael to copy prompts, markdown plans, or review outputs between Antigravity and Codex (653 historical turns were wasted on cross-agent handoff!).
-   - All shared artifacts live in `.ai-tasks/<YYYYMMDD-slug>/`:
+   - All shared artifacts live in `.ai-tasks/<YYYYMMDD-slug>/` (**write all `01~04` markdown docs in Chinese**, keeping exact technical identifiers/paths/hashes):
      - `01_context.md` (P0 goal, live logs/config snapshot, explicit non-goals, human actions during test)
      - `02_plan.md` (first-principles + native-SDK check, <=3 files per micro-step, verification & rollback)
      - `03_review.md` (read-only cross-review output, hard cap: **2 rounds max**)
