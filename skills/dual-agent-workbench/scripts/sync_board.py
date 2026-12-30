@@ -135,11 +135,12 @@ BOARD_HTML = r"""<!DOCTYPE html>
   }
   .canvas-hint { font-size: 11.5px; color: var(--muted); margin-left: 4px; }
   .canvas-viewport {
-    width: 100%; height: 100%; overflow: auto;
+    width: 100%; height: 100%; overflow: auto; cursor: grab;
     background-color: #f6f3ec;
     background-image: radial-gradient(#cfc6b7 1.15px, transparent 1.15px);
     background-size: 22px 22px;
   }
+  .canvas-viewport.panning { cursor: grabbing; user-select: none; }
   .canvas-stage {
     position: relative; width: 2200px; height: 1350px; transform-origin: 0 0;
   }
@@ -178,6 +179,11 @@ BOARD_HTML = r"""<!DOCTYPE html>
     animation: softBeat 2.2s infinite;
   }
   .intervene-pill.review { background: #b26b00; animation: none; }
+  .status-pill {
+    font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 999px; white-space: nowrap;
+    background: rgba(255,255,255,0.82); color: #4d473e; border: 1px solid rgba(0,0,0,0.10);
+  }
+  .status-pill.done { color: #1d5a2e; border-color: rgba(29,90,46,0.28); }
   @keyframes softBeat {
     0% { box-shadow: 0 0 0 0 rgba(185,43,76,0.45); }
     70% { box-shadow: 0 0 0 6px rgba(185,43,76,0); }
@@ -207,10 +213,15 @@ BOARD_HTML = r"""<!DOCTYPE html>
   }
   .stage-pill.done:hover { background: #fff; border-color: var(--accent); color: var(--accent); }
   .note-actions {
-    display: flex; justify-content: space-between; align-items: center; gap: 5px;
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
     border-top: 1px dashed rgba(0,0,0,0.12); padding-top: 6px; font-size: 10.8px;
   }
-  .note-actions button { padding: 2.5px 6px; font-size: 10.8px; border-radius: 6px; }
+  .note-path {
+    color: #5b554c; font-family: ui-monospace, Consolas, monospace;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1;
+  }
+  .note-btns { display: flex; gap: 4px; flex-shrink: 0; }
+  .note-actions button { padding: 2.5px 7px; font-size: 10.8px; border-radius: 6px; white-space: nowrap; flex-shrink: 0; }
   .note-actions button.approve { background: #e6f4ea; border-color: #8cc99b; color: #1d5a2e; font-weight: 600; }
 
   /* Quick Inline Sticky Input */
@@ -318,9 +329,9 @@ BOARD_HTML = r"""<!DOCTYPE html>
   </div>
   <div class="toolbar">
     <div class="view-switch" role="tablist" aria-label="视图切换">
-      <button id="vKanban" class="active" onclick="setView('kanban')">📋 看板</button>
+      <button id="vCanvas" class="active" onclick="setView('canvas')">🧩 自由白板</button>
+      <button id="vKanban" onclick="setView('kanban')">📋 4列看板</button>
       <button id="vSwimlane" onclick="setView('swimlane')">🗂 泳道画框</button>
-      <button id="vCanvas" onclick="setView('canvas')">🧩 自由白板</button>
     </div>
     <input id="searchInput" class="search-box" type="search" placeholder="筛选标题 / 分支 / 摘要..." />
     <div class="color-filters" title="按便签颜色筛选">
@@ -441,9 +452,10 @@ const STORAGE_KEY      = 'dual_agent_sticky_board_v3::' + NS;
 const COL_OVERRIDE_KEY = 'dual_agent_sticky_cols_v3::' + NS;
 const CANVAS_POS_KEY   = 'dual_agent_canvas_pos_v3::' + NS;
 const CANVAS_EDGE_KEY  = 'dual_agent_canvas_edges_v3::' + NS;
+const VIEW_MODE_KEY    = 'dual_agent_view_mode_v3::' + NS;
 const DONE_VISIBLE_DEFAULT = 3;
 
-let viewMode = 'kanban';
+let viewMode = readJson(VIEW_MODE_KEY, 'canvas');
 let filterColor = 'all';
 let filterProject = 'all';
 let showAllDone = false;
@@ -546,8 +558,9 @@ function toast(msg) {
   setTimeout(() => el.classList.remove('show'), 2200);
 }
 
-function setView(mode) {
-  viewMode = ['kanban', 'swimlane', 'canvas'].includes(mode) ? mode : 'kanban';
+function setView(mode, save = true) {
+  viewMode = ['kanban', 'swimlane', 'canvas'].includes(mode) ? mode : 'canvas';
+  if (save) localStorage.setItem(VIEW_MODE_KEY, JSON.stringify(viewMode));
   document.getElementById('vKanban').classList.toggle('active', viewMode === 'kanban');
   document.getElementById('vSwimlane').classList.toggle('active', viewMode === 'swimlane');
   document.getElementById('vCanvas').classList.toggle('active', viewMode === 'canvas');
@@ -593,6 +606,9 @@ function buildCard(n, opts = {}) {
     badgeHtml = `<span class="intervene-pill">🙋 待我拍板</span>`;
   } else if (n.col === 'review') {
     badgeHtml = `<span class="intervene-pill review">👀 待复核</span>`;
+  } else if (canvas) {
+    const colLabel = { todo: '📝 待办', discuss: '💬 推进', done: '✅ 已归档' }[n.col] || '📝 待办';
+    badgeHtml = `<span class="status-pill${n.col === 'done' ? ' done' : ''}">${colLabel}</span>`;
   }
 
   const stageHtml = STAGES.map(st => {
@@ -619,8 +635,8 @@ function buildCard(n, opts = {}) {
     ${n.desc ? `<div class="note-desc" title="${escapeAttr(n.desc)}">${escapeHtml(n.desc)}</div>` : ''}
     ${compact ? '' : `<div class="stages">${stageHtml}</div>`}
     <div class="note-actions">
-      <span style="color:#5b554c;font-family:monospace;">${escapeHtml(taskPath)}</span>
-      <div style="display:flex;gap:4px;">
+      <span class="note-path" title="${escapeAttr(taskPath)}">${escapeHtml(taskPath)}</span>
+      <div class="note-btns">
         <button onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">看全文</button>
         ${approveBtn}
         <button onclick="event.stopPropagation();copyCmd('${escapeAttr(n.id)}')" title="复制接棒指令">接棒</button>
@@ -797,7 +813,7 @@ function renderCanvas(board, visible, changedIds) {
       <span style="font-size:12px;font-family:monospace;min-width:40px;text-align:center;">${Math.round(canvasZoom * 100)}%</span>
       <button onclick="zoomCanvas(0.1)">＋</button>
       <button onclick="autoLayoutCanvas()">自动排版</button>
-      <span class="canvas-hint">拖动卡片排布 · 双击空白秒贴便签 · 点虚线箭头可删</span>
+      <span class="canvas-hint">拖卡片自由排版 · 按住空白拖动画布 · Ctrl+滚轮缩放 · 双击空白秒贴便签 · 点虚线可删</span>
     </div>
     <div class="canvas-viewport" id="canvasVp">
       <div class="canvas-stage" id="canvasStage" style="transform:scale(${canvasZoom});">
@@ -822,6 +838,24 @@ function renderCanvas(board, visible, changedIds) {
     const y = Math.max(60, Math.round((e.clientY - rect.top) / canvasZoom - 40));
     const title = prompt('在白板此处秒贴一张便签（输入任务标题）：');
     if (title && title.trim()) quickAddSticky(title, '', x, y);
+  };
+
+  // Drag empty canvas to pan (Miro hand pan) + Ctrl+wheel zoom
+  vp.onmousedown = e => {
+    if (e.target !== stage && e.target !== vp) return;
+    if (e.button !== 0 && e.button !== 1) return;
+    e.preventDefault();
+    vp.classList.add('panning');
+    const sx = e.clientX, sy = e.clientY, sl = vp.scrollLeft, st = vp.scrollTop;
+    const onMove = ev => { vp.scrollLeft = sl - (ev.clientX - sx); vp.scrollTop = st - (ev.clientY - sy); };
+    const onUp = () => { vp.classList.remove('panning'); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  vp.onwheel = e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    zoomCanvas(e.deltaY < 0 ? 0.1 : -0.1);
   };
 
   function drawEdges() {
@@ -1147,8 +1181,7 @@ lastSyncStamp = String(window.BOARD_SYNCED_AT || '');
 knownSignatures = snapshotSigs();
 // Support optional URL hash e.g. #view=swimlane | #view=canvas | #open=0
 const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
-if (hashParams.get('view')) setView(hashParams.get('view'));
-else render();
+setView(hashParams.get('view') || viewMode, !hashParams.get('view'));
 if (hashParams.has('open') && notes.length) {
   const idx = Number(hashParams.get('open')) || 0;
   if (notes[idx]) openDrawer(notes[idx].id);
