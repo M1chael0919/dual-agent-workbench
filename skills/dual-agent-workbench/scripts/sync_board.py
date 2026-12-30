@@ -6,251 +6,443 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PROJECT_NAME = ROOT.parent.name if ROOT.name == ".ai-tasks" else ROOT.name
 
-BOARD_HTML = r"""<!doctype html>
+BOARD_HTML = r"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dual-Agent Task Board</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>双 Agent 便签看板 · 单基线工作台</title>
 <style>
   :root {
-    --bg:#0d1117; --panel:#161b22; --card:#1c2330; --border:#30363d;
-    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff;
-    --blue:#388bfd; --green:#3fb950; --yellow:#d29922; --red:#f85149; --purple:#a371f7;
+    --bg: #f4f1ea;
+    --panel: #ebe6dc;
+    --ink: #24221f;
+    --muted: #6c665d;
+    --accent: #2c5f8a;
+    --yellow: #fff3a8;
+    --blue: #d7ecff;
+    --green: #d8f5d6;
+    --pink: #ffdce5;
+    --shadow: 0 6px 16px rgba(36, 34, 31, 0.10);
   }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 20% 0%, #faf8f3 0%, var(--bg) 70%);
+    color: var(--ink);
+    min-height: 100vh;
+  }
   header {
-    position:sticky; top:0; z-index:10; background:#0d1117ee; backdrop-filter:blur(8px);
-    border-bottom:1px solid var(--border); padding:14px 20px;
-    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    background: #fffdf8;
+    border-bottom: 1px solid #e1dad0;
+    position: sticky;
+    top: 0;
+    z-index: 10;
   }
-  h1 { margin:0; font-size:18px; letter-spacing:.2px; }
-  .pill { font:12px/1.2 ui-monospace,Consolas,monospace; padding:4px 8px; border-radius:999px; background:#21262d; color:var(--muted); border:1px solid var(--border); }
-  .spacer { margin-left:auto; }
-  input[type=search], input[type=text], select, textarea {
-    background:#0d1117; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font:inherit;
-  }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
   button {
-    background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:8px;
-    padding:7px 12px; font:inherit; font-weight:600; cursor:pointer;
+    border: 1px solid #d5cdc0;
+    background: #fff;
+    color: var(--ink);
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
   }
-  button:hover { border-color:var(--accent); }
-  button.primary { background:#1f6feb; border-color:#388bfd; }
-  main { display:grid; grid-template-columns:repeat(4,minmax(260px,1fr)); gap:14px; padding:18px 20px 36px; align-items:start; }
-  @media (max-width:1100px) { main { grid-template-columns:repeat(2,minmax(240px,1fr)); } }
-  @media (max-width:640px) { main { grid-template-columns:1fr; } }
-  .col { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px; min-height:240px; }
-  .col-head { display:flex; align-items:center; justify-content:space-between; margin:0 0 10px; padding-bottom:8px; border-bottom:1px solid var(--border); }
-  .col-head h2 { margin:0; font-size:14px; font-weight:700; }
-  .cards { display:flex; flex-direction:column; gap:10px; }
-  .card {
-    background:var(--card); border:1px solid var(--border); border-left:4px solid var(--blue);
-    border-radius:10px; padding:11px 12px; display:flex; flex-direction:column; gap:6px;
+  button:hover { background: #f5f1e8; transform: translateY(-1px); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { background: #224b6e; }
+  main {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(260px, 1fr));
+    gap: 16px;
+    padding: 20px 24px 36px;
+    overflow-x: auto;
   }
-  .card[data-color=green] { border-left-color:var(--green); }
-  .card[data-color=yellow] { border-left-color:var(--yellow); }
-  .card[data-color=red] { border-left-color:var(--red); }
-  .card[data-color=purple] { border-left-color:var(--purple); }
-  .card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
-  .card-title { font-weight:700; font-size:14px; word-break:break-word; }
-  .meta { display:flex; flex-wrap:wrap; gap:6px; }
-  .tag { font:11px/1.2 ui-monospace,Consolas,monospace; padding:2px 6px; border-radius:6px; background:#0d1117; color:#9ecbff; border:1px solid #2b3441; }
-  .tag.role { color:#b8e994; }
-  .desc { margin:0; color:#c9d1d9; font-size:13px; white-space:pre-wrap; word-break:break-word; }
-  .files { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
-  .files a { font:11px/1.2 ui-monospace,Consolas,monospace; color:var(--accent); text-decoration:none; background:#0d1117; padding:2px 6px; border-radius:5px; border:1px solid #263345; }
-  .files a:hover { text-decoration:underline; border-color:var(--accent); }
-  .foot { display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--muted); margin-top:2px; }
-  .del { background:none; border:none; color:var(--muted); padding:0 4px; font-size:12px; }
-  .del:hover { color:var(--red); }
-  .empty { color:var(--muted); font-size:12px; text-align:center; padding:18px 8px; border:1px dashed var(--border); border-radius:8px; }
-  dialog { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:12px; width:min(460px,92vw); padding:16px; }
-  dialog::backdrop { background:#00000099; }
-  .form { display:flex; flex-direction:column; gap:10px; }
-  .form-row { display:flex; gap:8px; }
-  .form-row > * { flex:1; }
+  .col {
+    background: var(--panel);
+    border-radius: 14px;
+    padding: 12px;
+    min-height: 72vh;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid #dfd8cc;
+  }
+  .col.drag-over { outline: 2px dashed var(--accent); background: #e3ecf4; }
+  .col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 6px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .count {
+    font-size: 12px;
+    background: rgba(0,0,0,0.08);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .note {
+    border-radius: 10px;
+    padding: 12px 13px;
+    box-shadow: var(--shadow);
+    cursor: grab;
+    position: relative;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    border: 1px solid rgba(0,0,0,0.06);
+  }
+  .note:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(36, 34, 31, 0.14); }
+  .note.yellow { background: var(--yellow); }
+  .note.blue { background: var(--blue); }
+  .note.green { background: var(--green); }
+  .note.pink { background: var(--pink); }
+  .note-title { font-weight: 700; font-size: 14px; margin: 0 0 6px; line-height: 1.35; }
+  .note-desc { font-size: 12.5px; color: #3d3933; margin: 0 0 10px; white-space: pre-wrap; line-height: 1.45; }
+  .meta { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .tag {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(255,255,255,0.7);
+    border: 1px solid rgba(0,0,0,0.08);
+  }
+  .tag.branch { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .note-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    border-top: 1px dashed rgba(0,0,0,0.12);
+    padding-top: 7px;
+    font-size: 11.5px;
+  }
+  .note-actions button { padding: 3px 7px; font-size: 11px; border-radius: 6px; }
+  dialog {
+    border: none;
+    border-radius: 14px;
+    padding: 20px;
+    width: min(480px, 92vw);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.22);
+  }
+  dialog::backdrop { background: rgba(20, 18, 15, 0.45); }
+  .field { margin-bottom: 11px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea, .field select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid #d5cdc0;
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .toast {
+    position: fixed; bottom: 18px; right: 20px;
+    background: #24221f; color: #fff; padding: 8px 14px;
+    border-radius: 8px; font-size: 12.5px; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
 <header>
-  <h1 id="project">Dual-Agent Task Board</h1>
-  <span class="pill" id="synced">未同步</span>
-  <span class="pill" id="total">0 项任务</span>
-  <div class="spacer"></div>
-  <input id="q" type="search" placeholder="筛选标题 / 分支 / 摘要...">
-  <button id="addBtn">+ 本地便签</button>
-  <button class="primary" onclick="location.reload()">刷新 (F5)</button>
+  <div class="brand">
+    <h1 id="boardTitle">📌 双 Agent 便签看板</h1>
+    <p id="boardSub">铁律：1 张便签 = 1 条基线分支 = 1 个写手 + 1 个只读审查者（所有上下文落盘 .ai-tasks/&lt;id&gt;/）</p>
+  </div>
+  <div class="toolbar">
+    <button class="primary" onclick="openModal()">+ 新建便签</button>
+    <button onclick="exportJSON()">导出 JSON</button>
+    <button onclick="document.getElementById('importFile').click()">导入 JSON</button>
+    <input id="importFile" type="file" accept=".json" style="display:none" onchange="importJSON(event)" />
+  </div>
 </header>
+
 <main id="board"></main>
 
-<dialog id="dlg">
-  <form method="dialog" class="form" id="noteForm">
-    <h3 style="margin:0">新增本地便签（仅保存在当前浏览器）</h3>
-    <input id="fTitle" type="text" placeholder="任务标题" required>
-    <div class="form-row">
+<dialog id="noteModal">
+  <form method="dialog" onsubmit="saveNote(event)">
+    <h3 id="modalTitle" style="margin:0 0 12px;">新建便签</h3>
+    <input type="hidden" id="fId" />
+    <div class="field">
+      <label>任务标题（一句话 P0 目标）</label>
+      <input id="fTitle" required placeholder="例如：修复走廊重定位跳变 / 离线盲测验收" />
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>任务目录（.ai-tasks/&lt;slug&gt;）</label>
+        <input id="fSlug" placeholder="20261230-task-slug" />
+      </div>
+      <div class="field">
+        <label>基线仓库与分支</label>
+        <input id="fBranch" placeholder="repo@feat/branch-name" />
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>唯一写手 → 只读审查者</label>
+        <select id="fRoles">
+          <option value="Antigravity → Codex(只读)">Antigravity 写 → Codex 审</option>
+          <option value="Codex → Antigravity(只读)">Codex 写 → Antigravity 审</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>便签颜色 / 优先级</label>
+        <select id="fColor">
+          <option value="yellow">🟡 常规（黄）</option>
+          <option value="pink">🔴 阻塞 / 等拍板（粉）</option>
+          <option value="blue">🔵 调研 / 方案中（蓝）</option>
+          <option value="green">🟢 已验证 / 可上线（绿）</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label>当前状态列</label>
       <select id="fCol">
-        <option value="todo">待办 / Todo</option>
-        <option value="discuss">方案 / Discuss</option>
-        <option value="review">审查 / Review</option>
-        <option value="done">已交付 / Done</option>
-      </select>
-      <select id="fColor">
-        <option value="yellow">黄色</option>
-        <option value="blue">蓝色</option>
-        <option value="green">绿色</option>
-        <option value="purple">紫色</option>
-        <option value="red">红色</option>
+        <option value="todo">待办便签</option>
+        <option value="discuss">方案讨论中（≤2轮）</option>
+        <option value="review">改码与 Diff 互审</option>
+        <option value="done">已上线归档</option>
       </select>
     </div>
-    <input id="fBranch" type="text" placeholder="分支（可选）">
-    <textarea id="fDesc" rows="3" placeholder="备注 / 下一步计划"></textarea>
-    <div class="form-row">
-      <button type="button" onclick="dlg.close()">取消</button>
-      <button type="submit" class="primary">保存</button>
+    <div class="field">
+      <label>核心备注 / 明确不做项 / 验收标准</label>
+      <textarea id="fDesc" rows="3" placeholder="不改什么、当前卡点、验证方式..."></textarea>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" onclick="document.getElementById('noteModal').close()">取消</button>
+      <button type="submit" class="primary">保存便签</button>
     </div>
   </form>
 </dialog>
 
-<script src="board_data.js"></script>
+<div id="toast" class="toast"></div>
+
+<script src="./board_data.js"></script>
 <script>
 const COLS = [
-  { key: "todo",    label: "待办 / Todo" },
-  { key: "discuss", label: "方案与实现 / Discuss" },
-  { key: "review",  label: "交叉审查 / Review" },
-  { key: "done",    label: "已交付 / Done" },
+  { id: 'todo', title: '📝 待办便签' },
+  { id: 'discuss', title: '💬 方案讨论中（≤2轮）' },
+  { id: 'review', title: '🔍 改码与 Diff 互审' },
+  { id: 'done', title: '✅ 已上线归档' }
 ];
-const STORE_KEY = "dual_agent_board_local::" + location.pathname;
+
+const STORAGE_KEY = 'dual_agent_sticky_board_v1::' + location.pathname;
+const COL_OVERRIDE_KEY = 'dual_agent_sticky_cols_v1::' + location.pathname;
 
 function normCol(c) {
-  const v = String(c || "todo").toLowerCase();
-  if (["done", "delivered", "closed"].includes(v)) return "done";
-  if (["review", "audit", "verify"].includes(v)) return "review";
-  if (["discuss", "plan", "doing", "in_progress", "implement"].includes(v)) return "discuss";
-  return "todo";
+  const v = String(c || 'todo').toLowerCase();
+  if (['done', 'delivered', 'closed'].includes(v)) return 'done';
+  if (['review', 'audit', 'verify'].includes(v)) return 'review';
+  if (['discuss', 'plan', 'doing', 'in_progress', 'implement'].includes(v)) return 'discuss';
+  return 'todo';
+}
+
+function normColor(c) {
+  return ['yellow', 'blue', 'green', 'pink'].includes(c) ? c : (c === 'red' ? 'pink' : 'yellow');
 }
 
 function normRoles(r) {
-  if (!r) return "";
-  return Array.isArray(r) ? r.join(" / ") : String(r);
+  if (!r) return 'Antigravity → Codex(只读)';
+  return Array.isArray(r) ? r.join(' → ') : String(r);
 }
 
-function loadAuto() {
-  const raw = window.BOARD_AUTO_NOTES || window.BOARD_DATA || [];
-  return raw.map(n => ({
-    id: n.id || ("auto:" + (n.slug || n.title)),
-    auto: n.auto !== false,
-    slug: n.slug || (String(n.id || "").replace(/^auto:/, "")),
-    title: n.title || n.slug || "Untitled",
-    col: normCol(n.col),
-    color: n.color || "blue",
-    branch: n.branch || "",
+if (window.BOARD_PROJECT) {
+  document.title = `双 Agent 便签看板 · ${window.BOARD_PROJECT}`;
+  document.getElementById('boardTitle').textContent = `📌 双 Agent 便签看板 · ${window.BOARD_PROJECT}`;
+}
+if (window.BOARD_SYNCED_AT) {
+  document.getElementById('boardSub').textContent =
+    `铁律：1 张便签 = 1 条基线分支 = 1 个写手 + 1 个只读审查者（上次同步：${window.BOARD_SYNCED_AT}）`;
+}
+
+let colOverrides = {};
+try { colOverrides = JSON.parse(localStorage.getItem(COL_OVERRIDE_KEY) || '{}') || {}; } catch {}
+
+let localNotes = [];
+try { localNotes = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') || []; } catch {}
+
+const rawAuto = Array.isArray(window.BOARD_AUTO_NOTES)
+  ? window.BOARD_AUTO_NOTES
+  : (Array.isArray(window.BOARD_DATA) ? window.BOARD_DATA : []);
+
+const autoNotes = rawAuto.map(n => {
+  const slug = n.slug || String(n.id || '').replace(/^auto:/, '');
+  const id = n.id || ('auto:' + slug);
+  return {
+    id,
+    auto: true,
+    slug,
+    title: n.title || slug,
+    col: colOverrides[id] ? normCol(colOverrides[id]) : normCol(n.col),
+    color: normColor(n.color),
+    branch: n.branch || '',
     roles: normRoles(n.roles),
-    desc: n.desc || n.summary || "",
-    files: Array.isArray(n.files) ? n.files : [],
-    updated_at: n.updated_at || "",
-  }));
+    desc: n.desc || n.summary || '',
+    updated_at: n.updated_at || ''
+  };
+});
+
+// Merge: auto-synced tasks from .ai-tasks/<slug>/ take precedence over matching slugs
+const autoSlugs = new Set(autoNotes.map(n => n.slug));
+let notes = [...autoNotes, ...localNotes.filter(n => !n.auto && !autoSlugs.has(n.slug))];
+
+function persist() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(notes.filter(n => !n.auto)));
+  localStorage.setItem(COL_OVERRIDE_KEY, JSON.stringify(colOverrides));
 }
 
-function loadLocal() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); }
-  catch { return []; }
-}
-function saveLocal(items) { localStorage.setItem(STORE_KEY, JSON.stringify(items)); }
-
-function esc(s) {
-  return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2000);
 }
 
 function render() {
-  const proj = window.BOARD_PROJECT || "Dual-Agent Task Board";
-  document.title = proj + " · Task Board";
-  document.getElementById("project").textContent = proj + " · 任务看板";
-  document.getElementById("synced").textContent = "同步: " + (window.BOARD_SYNCED_AT || "已加载");
-
-  const kw = document.getElementById("q").value.trim().toLowerCase();
-  const all = [...loadAuto(), ...loadLocal()];
-  const filtered = kw ? all.filter(n =>
-    (n.title + " " + n.branch + " " + n.roles + " " + n.desc + " " + n.slug).toLowerCase().includes(kw)
-  ) : all;
-
-  document.getElementById("total").textContent = filtered.length + " 项任务";
-  const board = document.getElementById("board");
-  board.innerHTML = "";
-
-  for (const c of COLS) {
-    const items = filtered.filter(n => n.col === c.key);
-    const sec = document.createElement("section");
-    sec.className = "col";
-    sec.innerHTML = `<div class="col-head"><h2>${c.label}</h2><span class="pill">${items.length}</span></div>`;
-    const list = document.createElement("div");
-    list.className = "cards";
-    if (!items.length) {
-      list.innerHTML = `<div class="empty">暂无任务</div>`;
-    } else {
-      for (const n of items) {
-        const card = document.createElement("article");
-        card.className = "card";
-        card.dataset.color = n.color;
-        const filesHtml = (n.files && n.files.length && n.slug)
-          ? `<div class="files">${n.files.map(f => `<a href="${encodeURI(n.slug + "/" + f)}" target="_blank">${esc(f)}</a>`).join("")}</div>`
-          : "";
-        const delBtn = n.auto ? "" : `<button class="del" title="删除本地便签" data-del="${esc(n.id)}">✕</button>`;
-        card.innerHTML = `
-          <div class="card-top">
-            <div class="card-title">${esc(n.title)}</div>
-            ${delBtn}
-          </div>
-          <div class="meta">
-            ${n.branch ? `<span class="tag">${esc(n.branch)}</span>` : ""}
-            ${n.roles ? `<span class="tag role">${esc(n.roles)}</span>` : ""}
-          </div>
-          ${n.desc ? `<p class="desc">${esc(n.desc)}</p>` : ""}
-          ${filesHtml}
-          <div class="foot">
-            <span>${esc(n.slug || "local")}</span>
-            <span>${esc(n.updated_at)}</span>
-          </div>`;
-        list.appendChild(card);
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  for (const col of COLS) {
+    const colEl = document.createElement('section');
+    colEl.className = 'col';
+    colEl.dataset.col = col.id;
+    colEl.ondragover = e => { e.preventDefault(); colEl.classList.add('drag-over'); };
+    colEl.ondragleave = () => colEl.classList.remove('drag-over');
+    colEl.ondrop = e => {
+      e.preventDefault();
+      colEl.classList.remove('drag-over');
+      const id = e.dataTransfer.getData('text/plain');
+      const n = notes.find(x => x.id === id);
+      if (n) {
+        n.col = col.id;
+        if (n.auto) colOverrides[n.id] = col.id;
+        persist();
+        render();
       }
-    }
-    sec.appendChild(list);
-    board.appendChild(sec);
-  }
-
-  board.querySelectorAll("[data-del]").forEach(btn => {
-    btn.onclick = () => {
-      saveLocal(loadLocal().filter(x => x.id !== btn.dataset.del));
-      render();
     };
-  });
+
+    const items = notes.filter(n => n.col === col.id);
+    colEl.innerHTML = `<div class="col-head"><span>${col.title}</span><span class="count">${items.length}</span></div>`;
+
+    for (const n of items) {
+      const card = document.createElement('article');
+      card.className = `note ${normColor(n.color)}`;
+      card.draggable = true;
+      card.ondragstart = e => e.dataTransfer.setData('text/plain', n.id);
+      const taskPath = `.ai-tasks/${n.slug || n.id}/`;
+      card.innerHTML = `
+        <div class="note-title">${n.auto ? '⚡ ' : ''}${escapeHtml(n.title)}</div>
+        <div class="meta">
+          ${n.branch ? `<span class="tag branch">${escapeHtml(n.branch)}</span>` : ''}
+          <span class="tag">${escapeHtml(n.roles || '')}</span>
+          ${n.updated_at ? `<span class="tag">${escapeHtml(n.updated_at)}</span>` : ''}
+        </div>
+        ${n.desc ? `<div class="note-desc">${escapeHtml(n.desc)}</div>` : ''}
+        <div class="note-actions">
+          <span style="color:#5b554c;font-family:monospace;">${escapeHtml(taskPath)}</span>
+          <div style="display:flex;gap:4px;">
+            <button onclick="copyCmd('${escapeAttr(n.id)}')" title="复制接棒启动指令">复制接棒指令</button>
+            ${n.auto ? '' : `<button onclick="openModal('${escapeAttr(n.id)}')">编辑</button><button onclick="delNote('${escapeAttr(n.id)}')">删</button>`}
+          </div>
+        </div>
+      `;
+      colEl.appendChild(card);
+    }
+    board.appendChild(colEl);
+  }
 }
 
-document.getElementById("q").addEventListener("input", render);
-const dlg = document.getElementById("dlg");
-document.getElementById("addBtn").onclick = () => { document.getElementById("noteForm").reset(); dlg.showModal(); };
-document.getElementById("noteForm").onsubmit = e => {
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escapeAttr(s) { return String(s).replace(/'/g, "\\'"); }
+
+function openModal(id = '') {
+  const modal = document.getElementById('noteModal');
+  const n = notes.find(x => x.id === id);
+  document.getElementById('modalTitle').textContent = n ? '编辑便签' : '新建便签';
+  document.getElementById('fId').value = n ? n.id : '';
+  document.getElementById('fTitle').value = n ? n.title : '';
+  document.getElementById('fSlug').value = n ? n.slug : new Date().toISOString().slice(0,10).replace(/-/g,'') + '-';
+  document.getElementById('fBranch').value = n ? n.branch : '';
+  document.getElementById('fRoles').value = n ? n.roles : 'Antigravity → Codex(只读)';
+  document.getElementById('fColor').value = n ? normColor(n.color) : 'yellow';
+  document.getElementById('fCol').value = n ? n.col : 'todo';
+  document.getElementById('fDesc').value = n ? n.desc : '';
+  modal.showModal();
+}
+
+function saveNote(e) {
   e.preventDefault();
-  const items = loadLocal();
-  items.unshift({
-    id: "local:" + Date.now(),
-    auto: false,
-    slug: "",
-    title: document.getElementById("fTitle").value.trim(),
-    col: document.getElementById("fCol").value,
-    color: document.getElementById("fColor").value,
-    branch: document.getElementById("fBranch").value.trim(),
-    roles: "手工便签",
-    desc: document.getElementById("fDesc").value.trim(),
-    files: [],
-    updated_at: new Date().toISOString().slice(0, 16).replace("T", " "),
-  });
-  saveLocal(items);
-  dlg.close();
+  const id = document.getElementById('fId').value || ('n' + Date.now());
+  const data = {
+    id,
+    title: document.getElementById('fTitle').value.trim(),
+    slug: document.getElementById('fSlug').value.trim() || id,
+    branch: document.getElementById('fBranch').value.trim(),
+    roles: document.getElementById('fRoles').value,
+    color: document.getElementById('fColor').value,
+    col: document.getElementById('fCol').value,
+    desc: document.getElementById('fDesc').value.trim()
+  };
+  const idx = notes.findIndex(x => x.id === id);
+  if (idx >= 0) notes[idx] = data; else notes.unshift(data);
+  persist();
   render();
-};
+  document.getElementById('noteModal').close();
+  toast('便签已保存');
+}
+
+function delNote(id) {
+  if (!confirm('删除这张便签？')) return;
+  notes = notes.filter(x => x.id !== id);
+  persist();
+  render();
+}
+
+function copyCmd(id) {
+  const n = notes.find(x => x.id === id);
+  if (!n) return;
+  const cmd = `按 dual-agent-workbench 工作流接棒任务「${n.title}」：先读 .ai-tasks/${n.slug}/ 下已有文件（01_context/02_plan/03_review/04_delivery），基线 ${n.branch || '当前分支'}，角色 ${n.roles}。每完成一个阶段自动更新 meta.json 并同步 board_data.js。`;
+  navigator.clipboard.writeText(cmd).then(() => toast('已复制 AI 接棒指令'));
+}
+
+function exportJSON() {
+  const blob = new Blob([JSON.stringify(notes, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'tasks.json';
+  a.click();
+}
+
+function importJSON(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const arr = JSON.parse(r.result);
+      if (Array.isArray(arr)) { notes = arr; persist(); render(); toast('已导入便签'); }
+    } catch { toast('JSON 格式无效'); }
+  };
+  r.readAsText(f);
+}
+
 render();
 </script>
 </body>
@@ -296,6 +488,8 @@ def collect_notes(root: Path):
         )
         files = [f for f in ("01_context.md", "02_plan.md", "03_review.md", "04_delivery.md") if (d / f).exists()]
         summary = meta.get("summary") or first_non_heading(d / "04_delivery.md") or first_non_heading(d / "01_context.md")
+        if files:
+            summary = (summary + "\n" if summary else "") + "已落盘：" + " / ".join(files)
         mtime = datetime.fromtimestamp(d.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
         notes.append({
             "id": "auto:" + d.name,
@@ -305,7 +499,7 @@ def collect_notes(root: Path):
             "col": col,
             "color": color,
             "branch": meta.get("branch", ""),
-            "roles": meta.get("roles", "Antigravity -> Codex(只读)"),
+            "roles": meta.get("roles", "Antigravity → Codex(只读)"),
             "desc": summary,
             "summary": summary,
             "files": files,
