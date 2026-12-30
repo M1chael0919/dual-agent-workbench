@@ -322,8 +322,8 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .note.blue { background: var(--blue); }
   .note.green { background: var(--green); }
   .note.pink { background: var(--pink); }
-  .note-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
-  .note-title { font-weight: 700; font-size: 13.5px; line-height: 1.35; cursor: pointer; flex: 1; color: var(--ink); }
+  .note-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 7px; }
+  .note-title { font-weight: 700; font-size: 14px; line-height: 1.38; cursor: pointer; flex: 1; color: var(--ink); }
   .note-title:hover { text-decoration: underline; text-underline-offset: 2px; }
   .intervene-pill {
     font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; white-space: nowrap;
@@ -342,9 +342,15 @@ BOARD_HTML = r"""<!DOCTYPE html>
     100% { box-shadow: 0 0 0 0 rgba(185,43,76,0); }
   }
   .note-desc {
-    font-size: 12.2px; color: var(--ink-2); margin: 0 0 8px; line-height: 1.46;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-    white-space: pre-wrap; word-break: break-word;
+    font-size: 12.6px; color: var(--ink-2); margin: 0 0 9px; line-height: 1.54;
+    display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+    white-space: pre-wrap; word-break: break-word; cursor: pointer;
+  }
+  .note-meta-foot {
+    display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; overflow: hidden;
+  }
+  .note-time {
+    font-size: 11px; color: var(--muted); white-space: nowrap;
   }
   .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
   .tag {
@@ -873,6 +879,10 @@ function renderProjectBar() {
 }
 function setProject(p) { filterProject = p; render(); }
 
+function formatSummaryHtml(text) {
+  return escapeHtml(text || '').replace(/(^|\n)(结论|成果|进展|状态|卡点|注意|待测|下一步)(：|:)/g, '$1<strong>$2：</strong>');
+}
+
 function buildCard(n, opts = {}) {
   const { multiProj = false, changed = false, compact = false, canvas = false } = opts;
   const card = document.createElement('article');
@@ -888,7 +898,7 @@ function buildCard(n, opts = {}) {
   } else if (n.col === 'review') {
     badgeHtml = `<span class="intervene-pill review">👀 待复核</span>`;
   } else if (canvas) {
-    const colLabel = { todo: '📝 待办', discuss: '💬 推进', done: '✅ 已归档' }[n.col] || '📝 待办';
+    const colLabel = { todo: '📝 待办', discuss: '💬 推进中', done: '✅ 已完成' }[n.col] || '📝 待办';
     badgeHtml = `<span class="status-pill${n.col === 'done' ? ' done' : ''}">${colLabel}</span>`;
   }
 
@@ -899,26 +909,23 @@ function buildCard(n, opts = {}) {
     return `<span class="${cls}" ${click} title="${st.label}">${has ? '✓' : '○'} ${st.short}</span>`;
   }).join('');
 
-  const taskPath = `.ai-tasks/${n.slug || n.id}/`;
+  const shortTime = n.updated_at ? n.updated_at.replace('T', ' ').slice(5, 16) : '';
   const approveBtn = n.col === 'review'
     ? `<button class="approve" onclick="event.stopPropagation();copyApprove('${escapeAttr(n.id)}')" title="复制放行指令">放行</button>` : '';
   card.innerHTML = `
     <div class="note-head">
-      <div class="note-title" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">${n.auto ? '⚡ ' : ''}${escapeHtml(n.title)}</div>
+      <div class="note-title" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">${escapeHtml(n.title)}</div>
       ${badgeHtml}
     </div>
-    <div class="meta">
-      ${multiProj && n.project ? `<span class="tag proj">${escapeHtml(n.project)}</span>` : ''}
-      ${n.branch ? `<span class="tag branch">${escapeHtml(n.branch)}</span>` : ''}
-      <span class="tag">${escapeHtml(n.roles)}</span>
-      ${n.updated_at ? `<span class="tag">${escapeHtml(n.updated_at.replace('T',' ').slice(5,16))}</span>` : ''}
-    </div>
-    ${n.desc ? `<div class="note-desc" title="${escapeAttr(n.desc)}">${escapeHtml(n.desc)}</div>` : ''}
+    ${n.desc ? `<div class="note-desc" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')" title="点击查看详细过程与技术记录">${formatSummaryHtml(n.desc)}</div>` : ''}
     ${compact ? '' : `<div class="stages">${stageHtml}</div>`}
     <div class="note-actions">
-      <span class="note-path" title="${escapeAttr(taskPath)}">${escapeHtml(taskPath)}</span>
+      <div class="note-meta-foot">
+        ${multiProj && n.project ? `<span class="tag proj">${escapeHtml(n.project)}</span>` : ''}
+        ${shortTime ? `<span class="note-time">${escapeHtml(shortTime)}</span>` : ''}
+      </div>
       <div class="note-btns">
-        <button onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">看全文</button>
+        <button onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">看细节</button>
         ${approveBtn}
         <button onclick="event.stopPropagation();copyCmd('${escapeAttr(n.id)}')" title="复制接棒指令">接棒</button>
         ${n.auto ? '' : `<button onclick="event.stopPropagation();openModal('${escapeAttr(n.id)}')">改</button><button onclick="event.stopPropagation();delNote('${escapeAttr(n.id)}')">删</button>`}
@@ -1170,7 +1177,7 @@ function renderCanvas(board, visible, changedIds) {
     wrap.appendChild(card);
 
     wrap.onmousedown = e => {
-      if (e.target.closest('button') || e.target.closest('.stage-pill') || e.target.closest('.note-title')) return;
+      if (e.target.closest('button') || e.target.closest('.stage-pill') || e.target.closest('.note-title') || e.target.closest('.note-desc')) return;
       if (linkMode) {
         e.preventDefault();
         if (!linkSourceId) {
