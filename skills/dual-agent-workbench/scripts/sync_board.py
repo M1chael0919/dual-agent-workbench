@@ -323,8 +323,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .note.green { background: var(--green); }
   .note.pink { background: var(--pink); }
   .note-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 7px; }
-  .note-title { font-weight: 700; font-size: 14px; line-height: 1.38; cursor: pointer; flex: 1; color: var(--ink); }
-  .note-title:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .note-title { font-weight: 700; font-size: 14px; line-height: 1.38; flex: 1; color: var(--ink); }
   .intervene-pill {
     font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; white-space: nowrap;
     background: #b92b4c; color: #fff; box-shadow: 0 0 0 0 rgba(185,43,76,0.5);
@@ -344,8 +343,9 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .note-desc {
     font-size: 12.6px; color: var(--ink-2); margin: 0 0 9px; line-height: 1.54;
     display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
-    white-space: pre-wrap; word-break: break-word; cursor: pointer;
+    white-space: pre-wrap; word-break: break-word;
   }
+  .canvas-node.dragging, .canvas-node.dragging .note { cursor: grabbing; }
   .note-meta-foot {
     display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; overflow: hidden;
   }
@@ -508,7 +508,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
       <button class="mode-chip" id="modeChip" onclick="openSettings()" title="点击切换布局模式或看板风格">🧩 自由白板 · 暖色便签 ▾</button>
       <span class="attn-badge" id="attnBadge"></span>
     </h1>
-    <p>1 张便签 = 1 条基线分支 = 1 写手 + 1 只读审查 · 点卡片看 01~04 文档与耗时轴 · 快捷键：/ 搜索 · N 新建 · S 设置 · Esc 关闭</p>
+    <p>1 张便签 = 1 条基线分支 = 1 写手 + 1 只读审查 · 按住卡片任意处拖动 · 双击卡片看 01~04 详情 · 快捷键：/ 搜索 · N 新建 · S 设置 · Esc 关闭</p>
   </div>
   <div class="toolbar">
     <input id="searchInput" class="search-box" type="search" placeholder="筛选标题 / 分支 / 摘要..." />
@@ -912,12 +912,17 @@ function buildCard(n, opts = {}) {
   const shortTime = n.updated_at ? n.updated_at.replace('T', ' ').slice(5, 16) : '';
   const approveBtn = n.col === 'review'
     ? `<button class="approve" onclick="event.stopPropagation();copyApprove('${escapeAttr(n.id)}')" title="复制放行指令">放行</button>` : '';
+  card.ondblclick = e => {
+    if (e.target.closest('button') || e.target.closest('.stage-pill')) return;
+    e.stopPropagation();
+    openDrawer(n.id);
+  };
   card.innerHTML = `
     <div class="note-head">
-      <div class="note-title" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">${escapeHtml(n.title)}</div>
+      <div class="note-title">${escapeHtml(n.title)}</div>
       ${badgeHtml}
     </div>
-    ${n.desc ? `<div class="note-desc" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')" title="点击查看详细过程与技术记录">${formatSummaryHtml(n.desc)}</div>` : ''}
+    ${n.desc ? `<div class="note-desc" title="按住拖动位置，双击查看完整技术细节">${formatSummaryHtml(n.desc)}</div>` : ''}
     ${compact ? '' : `<div class="stages">${stageHtml}</div>`}
     <div class="note-actions">
       <div class="note-meta-foot">
@@ -1101,7 +1106,7 @@ function renderCanvas(board, visible, changedIds) {
       <span style="font-size:12px;font-family:monospace;min-width:40px;text-align:center;">${Math.round(canvasZoom * 100)}%</span>
       <button onclick="zoomCanvas(0.1)">＋</button>
       <button onclick="autoLayoutCanvas()">自动排版</button>
-      <span class="canvas-hint">拖卡片自由排版 · 按住空白拖动画布 · Ctrl+滚轮缩放 · 双击空白秒贴便签 · 点虚线可删</span>
+      <span class="canvas-hint">按住卡片任意处拖动 · 双击卡片看详情 · 按住空白拖画布 · Ctrl+滚轮缩放 · 双击空白秒贴便签</span>
     </div>
     <div class="canvas-viewport" id="canvasVp">
       <div class="canvas-stage" id="canvasStage" style="transform:scale(${canvasZoom});">
@@ -1177,7 +1182,7 @@ function renderCanvas(board, visible, changedIds) {
     wrap.appendChild(card);
 
     wrap.onmousedown = e => {
-      if (e.target.closest('button') || e.target.closest('.stage-pill') || e.target.closest('.note-title') || e.target.closest('.note-desc')) return;
+      if (e.target.closest('button') || e.target.closest('.stage-pill')) return;
       if (linkMode) {
         e.preventDefault();
         if (!linkSourceId) {
@@ -1192,8 +1197,12 @@ function renderCanvas(board, visible, changedIds) {
       e.preventDefault();
       const startX = e.clientX, startY = e.clientY;
       const origX = pos[n.id].x, origY = pos[n.id].y;
+      let moved = false;
       wrap.style.zIndex = 12;
+      wrap.classList.add('dragging');
       const onMove = ev => {
+        if (!moved && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - startY) < 3) return;
+        moved = true;
         pos[n.id].x = Math.max(10, Math.round(origX + (ev.clientX - startX) / canvasZoom));
         pos[n.id].y = Math.max(55, Math.round(origY + (ev.clientY - startY) / canvasZoom));
         wrap.style.left = pos[n.id].x + 'px';
@@ -1202,9 +1211,10 @@ function renderCanvas(board, visible, changedIds) {
       };
       const onUp = () => {
         wrap.style.zIndex = 5;
+        wrap.classList.remove('dragging');
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
-        persist();
+        if (moved) persist();
       };
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
