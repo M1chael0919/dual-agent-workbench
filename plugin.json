@@ -1,0 +1,16 @@
+{
+  "name": "dual-agent-workbench",
+  "displayName": "Dual-Agent Workbench",
+  "description": "Single-baseline dual-agent (Antigravity + Codex CLI) engineering workflow: 1 writer + 1 read-only reviewer, Git hygiene, AI/policy integration guardrails, and lean skill hygiene.",
+  "version": "1.1.0",
+  "author": {
+    "name": "M1chael0919",
+    "url": "https://github.com/M1chael0919"
+  },
+  "repository": "https://github.com/M1chael0919/dual-agent-workbench",
+  "suggestedPrompts": [
+    "Follow dual-agent-workbench to inspect live evidence and draft a <=3-file fix plan",
+    "Run a read-only Codex diff review and classify findings into P0_REAL_BUG vs OVER_ENGINEERING",
+    "Distill cross-project lessons from recent sessions into <=2 lines while keeping SKILL.md <=85 lines"
+  ]
+}

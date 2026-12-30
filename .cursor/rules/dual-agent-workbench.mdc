@@ -1,0 +1,12 @@
+---
+description: Single-baseline dual-agent engineering workflow (1 writer + 1 read-only reviewer, complexity budget, Git and post-deploy hygiene).
+alwaysApply: true
+---
+
+For any coding, bugfix, architecture/design, board/GPU deployment, cross-agent review, or Git commit/push task, read and follow `skills/dual-agent-workbench/SKILL.md`.
+
+Key invariants:
+- 1 task = 1 baseline branch = 1 writer + 1 read-only reviewer; share state via `.ai-tasks/<slug>/` (zero copy-paste).
+- Enforce `MaxFiles <= 3` per micro-step, prefer native SDK/hardware APIs (`nm -D`/headers) over custom wrappers, and verify runtime targets after deploy.
+- Never put `codex` in branch names; never push without explicit confirmation.
+- Skip `.ai-tasks/` creation for pure Q&A or read-only lookups.

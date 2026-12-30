@@ -1,0 +1,19 @@
+{
+  "name": "m1chael0919-skills",
+  "owner": {
+    "name": "M1chael0919",
+    "url": "https://github.com/M1chael0919"
+  },
+  "metadata": {
+    "description": "Personal distilled engineering workflow plugins by M1chael0919",
+    "version": "1.1.0"
+  },
+  "plugins": [
+    {
+      "name": "dual-agent-workbench",
+      "source": "./",
+      "description": "Single-baseline dual-agent engineering workflow: 1 writer + 1 read-only reviewer, Git hygiene, AI/policy guardrails, and lean skill hygiene.",
+      "version": "1.1.0"
+    }
+  ]
+}

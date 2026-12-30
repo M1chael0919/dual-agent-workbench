@@ -1,0 +1,11 @@
+{
+  "name": "dual-agent-workbench",
+  "description": "Single-baseline dual-agent (Antigravity + Codex CLI) engineering workflow skill with strict complexity budgets, read-only diff review, and Git/deploy hygiene.",
+  "version": "1.1.0",
+  "author": {
+    "name": "M1chael0919",
+    "url": "https://github.com/M1chael0919"
+  },
+  "repository": "https://github.com/M1chael0919/dual-agent-workbench",
+  "skills": "./skills/"
+}
