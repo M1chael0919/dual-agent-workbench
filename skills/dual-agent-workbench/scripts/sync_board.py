@@ -59,6 +59,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
     --pre-bg: #24221f;
     --pre-ink: #f6f3ec;
     --edge-color: #2c5f8a;
+    --edge-parallel: #a16207;
     --shadow: 0 6px 16px rgba(36, 34, 31, 0.10);
     --shadow-hover: 0 10px 22px rgba(36, 34, 31, 0.15);
   }
@@ -104,6 +105,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
     --input-bg: #f8fafc;
     --code-bg: #eef2f6;
     --edge-color: #2563eb;
+    --edge-parallel: #7c3aed;
     --shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
     --shadow-hover: 0 10px 24px rgba(15, 23, 42, 0.11);
   }
@@ -157,6 +159,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
     --pre-bg: #0b0f15;
     --pre-ink: #e2e8f0;
     --edge-color: #6cb4f5;
+    --edge-parallel: #c084fc;
     --shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
     --shadow-hover: 0 12px 26px rgba(0, 0, 0, 0.52);
   }
@@ -278,15 +281,15 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .frame-col-head { font-size: 12px; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; padding: 0 4px 4px; }
 
   /* Miro Freeform Dot-Grid Canvas */
-  main.canvas-wrap { position: relative; height: calc(100vh - 108px); overflow: hidden; padding: 0; }
+  main.canvas-wrap { position: relative; height: calc(100vh - 108px); display: flex; flex-direction: column; overflow: hidden; padding: 0; }
   .canvas-controls {
-    position: absolute; top: 12px; left: 18px; z-index: 15; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
-    background: var(--canvas-ctrl-bg); backdrop-filter: blur(6px); padding: 6px 10px;
-    border-radius: 10px; border: 1px solid var(--border); box-shadow: var(--shadow);
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    background: var(--canvas-ctrl-bg); padding: 7px 18px;
+    border-bottom: 1px solid var(--border-soft); flex-shrink: 0; z-index: 15;
   }
   .canvas-hint { font-size: 11.5px; color: var(--muted); margin-left: 4px; }
   .canvas-viewport {
-    width: 100%; height: 100%; overflow: auto; cursor: grab;
+    width: 100%; flex: 1; min-height: 0; overflow: auto; cursor: grab;
     background-color: var(--canvas-bg);
     background-image: radial-gradient(var(--canvas-dot) 1.2px, transparent 1.2px);
     background-size: 22px 22px;
@@ -299,11 +302,23 @@ BOARD_HTML = r"""<!DOCTYPE html>
     position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;
   }
   .canvas-arrow { fill: var(--edge-color); }
+  .canvas-dot { fill: var(--edge-parallel); }
   .canvas-edge {
-    fill: none; stroke: var(--edge-color); stroke-width: 2.2; stroke-dasharray: 6 4;
-    pointer-events: stroke; cursor: pointer; opacity: 0.82;
+    fill: none; stroke: var(--edge-color); stroke-width: 2.3;
+    pointer-events: stroke; cursor: pointer; opacity: 0.86;
+    transition: stroke-width 0.12s ease, opacity 0.12s ease;
   }
-  .canvas-edge:hover { stroke: #ef4444; stroke-width: 3.2; opacity: 1; }
+  .canvas-edge.parallel {
+    stroke: var(--edge-parallel); stroke-width: 2.1; stroke-dasharray: 6 5; opacity: 0.82;
+  }
+  .canvas-edge:hover { stroke: #ef4444; stroke-width: 3.4; opacity: 1; }
+  .edge-legend {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted);
+    padding-left: 6px; border-left: 1px solid var(--border);
+  }
+  .edge-legend i { display: inline-block; width: 16px; height: 0; vertical-align: middle; margin-right: 3px; }
+  .edge-legend i.solid { border-top: 2.3px solid var(--edge-color); }
+  .edge-legend i.dashed { border-top: 2.1px dashed var(--edge-parallel); }
   .canvas-node {
     position: absolute; width: 285px; z-index: 5; cursor: grab; user-select: none;
   }
@@ -700,8 +715,9 @@ const STAGES = [
 const NS = location.pathname;
 const STORAGE_KEY      = 'dual_agent_sticky_board_v3::' + NS;
 const COL_OVERRIDE_KEY = 'dual_agent_sticky_cols_v3::' + NS;
-const CANVAS_POS_KEY   = 'dual_agent_canvas_pos_v3::' + NS;
-const CANVAS_EDGE_KEY  = 'dual_agent_canvas_edges_v3::' + NS;
+const CANVAS_POS_KEY   = 'dual_agent_canvas_pos_v4::' + NS;
+const CANVAS_EDGE_KEY  = 'dual_agent_canvas_edges_v4::' + NS;
+const CANVAS_HIDE_KEY  = 'dual_agent_canvas_hide_v4::' + NS;
 const VIEW_MODE_KEY    = 'dual_agent_view_mode_v3::' + NS;
 const THEME_KEY        = 'dual_agent_theme_v3::' + NS;
 const AUTOSYNC_KEY     = 'dual_agent_autosync_v3::' + NS;
@@ -717,7 +733,7 @@ let filterProject = 'all';
 let showAllDone = false;
 let autoSyncOn = readJson(AUTOSYNC_KEY, true);
 let canvasZoom = 1.0;
-let linkMode = false;
+let linkMode = ''; // '' | 'next' | 'parallel'
 let linkSourceId = null;
 let lastSyncStamp = '';
 let knownSignatures = {};
@@ -754,6 +770,7 @@ function loadState() {
   window._colOverrides = colOverrides;
   window._canvasPos = readJson(CANVAS_POS_KEY, {});
   window._canvasEdges = readJson(CANVAS_EDGE_KEY, []);
+  window._hiddenAutoEdges = readJson(CANVAS_HIDE_KEY, []);
 
   const rawAuto = Array.isArray(window.BOARD_AUTO_NOTES)
     ? window.BOARD_AUTO_NOTES
@@ -776,6 +793,9 @@ function loadState() {
       files,
       docs: n.docs || {},
       doc_times: n.doc_times || {},
+      depends_on: Array.isArray(n.depends_on) ? n.depends_on : (n.depends_on ? [n.depends_on] : []),
+      related: Array.isArray(n.related) ? n.related : (n.related ? [n.related] : []),
+      links: Array.isArray(n.links) ? n.links : [],
       updated_at: n.updated_at || ''
     };
   });
@@ -805,6 +825,7 @@ function persist() {
   localStorage.setItem(COL_OVERRIDE_KEY, JSON.stringify(window._colOverrides || {}));
   localStorage.setItem(CANVAS_POS_KEY, JSON.stringify(window._canvasPos || {}));
   localStorage.setItem(CANVAS_EDGE_KEY, JSON.stringify(window._canvasEdges || []));
+  localStorage.setItem(CANVAS_HIDE_KEY, JSON.stringify(window._hiddenAutoEdges || []));
 }
 
 function toast(msg) {
@@ -837,7 +858,7 @@ function openSettings() {
 function setView(mode, save = true) {
   viewMode = ['kanban', 'swimlane', 'canvas'].includes(mode) ? mode : 'canvas';
   if (save) localStorage.setItem(VIEW_MODE_KEY, JSON.stringify(viewMode));
-  linkMode = false; linkSourceId = null;
+  linkMode = ''; linkSourceId = null;
   updateSettingsUI();
   render();
 }
@@ -1069,18 +1090,116 @@ function renderSwimlanes(board, visible, changedIds) {
   }
 }
 
-function defaultCanvasPos(visible) {
+function resolveTaskId(ref, currentProj, allNotes) {
+  if (!ref) return null;
+  const s = String(ref).trim();
+  const exact = allNotes.find(x => x.id === s);
+  if (exact) return exact.id;
+  const sameProj = allNotes.find(x => x.slug === s && (!currentProj || x.project === currentProj));
+  if (sameProj) return sameProj.id;
+  const anySlug = allNotes.find(x => x.slug === s);
+  return anySlug ? anySlug.id : null;
+}
+
+function getAllEdges(visible) {
+  const visIds = new Set(visible.map(n => n.id));
+  const hidden = new Set(window._hiddenAutoEdges || []);
+  const out = [];
+  const seen = new Set();
+
+  const pushEdge = (from, to, type, auto, manualIdx = -1) => {
+    if (!from || !to || from === to || !visIds.has(from) || !visIds.has(to)) return;
+    const key = type === 'parallel'
+      ? `parallel::${[from, to].sort().join('<>')}`
+      : `next::${from}->${to}`;
+    if (seen.has(key)) return;
+    if (auto && hidden.has(key)) return;
+    seen.add(key);
+    out.push({ from, to, type, auto, key, manualIdx });
+  };
+
+  for (const n of visible) {
+    for (const dep of (n.depends_on || [])) {
+      pushEdge(resolveTaskId(dep, n.project, visible), n.id, 'next', true);
+    }
+    for (const rel of (n.related || [])) {
+      pushEdge(n.id, resolveTaskId(rel, n.project, visible), 'parallel', true);
+    }
+    for (const lk of (n.links || [])) {
+      const target = resolveTaskId(lk.to || lk.target, n.project, visible);
+      const t = (lk.type === 'parallel' || lk.type === 'related') ? 'parallel' : 'next';
+      if (t === 'next') pushEdge(n.id, target, 'next', true);
+      else pushEdge(n.id, target, 'parallel', true);
+    }
+  }
+  (window._canvasEdges || []).forEach((ed, idx) => {
+    pushEdge(ed.from, ed.to, ed.type === 'parallel' ? 'parallel' : 'next', false, idx);
+  });
+  return out;
+}
+
+function computeGraphLayout(visible) {
   const pos = window._canvasPos || {};
+  const allEdges = getAllEdges(visible);
   const groups = [...new Set(visible.map(n => n.project || '默认项目'))];
-  let rowIdx = 0;
+  const COL_W = 345, ROW_H = 278;
+  let baseY = 30;
+
   for (const g of groups) {
     const list = visible.filter(n => (n.project || '默认项目') === g);
-    list.forEach((n, i) => {
-      if (!pos[n.id]) {
-        pos[n.id] = { x: 40 + (i % 4) * 330, y: 78 + rowIdx * 285 + Math.floor(i / 4) * 265 };
+    const idSet = new Set(list.map(n => n.id));
+    const nextEdges = allEdges.filter(e => e.type === 'next' && idSet.has(e.from) && idSet.has(e.to));
+
+    // Topological layer depth (left -> right)
+    const layer = {};
+    const parents = {};
+    for (const n of list) { layer[n.id] = 0; parents[n.id] = []; }
+    for (const e of nextEdges) parents[e.to].push(e.from);
+    for (let iter = 0; iter < list.length; iter++) {
+      let changed = false;
+      for (const e of nextEdges) {
+        if (layer[e.from] + 1 > layer[e.to]) {
+          layer[e.to] = layer[e.from] + 1;
+          changed = true;
+        }
       }
-    });
-    rowIdx += Math.max(1, Math.ceil(list.length / 4));
+      if (!changed) break;
+    }
+
+    const hasGraph = nextEdges.length > 0;
+    if (!hasGraph) {
+      list.forEach((n, i) => {
+        if (!pos[n.id]) {
+          pos[n.id] = { x: 40 + (i % 4) * COL_W, y: baseY + Math.floor(i / 4) * ROW_H };
+        }
+      });
+      baseY += Math.max(1, Math.ceil(list.length / 4)) * ROW_H + 30;
+      continue;
+    }
+
+    const maxLayer = Math.max(0, ...list.map(n => layer[n.id]));
+    const rowIndex = {};
+    let maxRows = 1;
+    for (let lv = 0; lv <= maxLayer; lv++) {
+      const colNodes = list.filter(n => layer[n.id] === lv);
+      // Order nodes by average parent row to minimize edge crossings
+      colNodes.sort((a, b) => {
+        const pa = parents[a.id].map(id => rowIndex[id]).filter(Number.isFinite);
+        const pb = parents[b.id].map(id => rowIndex[id]).filter(Number.isFinite);
+        const ba = pa.length ? pa.reduce((s, v) => s + v, 0) / pa.length : 999;
+        const bb = pb.length ? pb.reduce((s, v) => s + v, 0) / pb.length : 999;
+        if (ba !== bb) return ba - bb;
+        return String(a.updated_at || '').localeCompare(String(b.updated_at || ''));
+      });
+      colNodes.forEach((n, r) => {
+        rowIndex[n.id] = r;
+        if (!pos[n.id]) {
+          pos[n.id] = { x: 44 + lv * COL_W, y: baseY + r * ROW_H };
+        }
+      });
+      if (colNodes.length > maxRows) maxRows = colNodes.length;
+    }
+    baseY += maxRows * ROW_H + 46;
   }
   window._canvasPos = pos;
   return pos;
@@ -1088,32 +1207,67 @@ function defaultCanvasPos(visible) {
 
 function autoLayoutCanvas() {
   window._canvasPos = {};
+  window._hiddenAutoEdges = [];
   persist();
   render();
-  toast('已按项目自动整齐排版');
+  fitCanvasToView();
+  toast('已按任务前后与并列关系自动排成图');
+}
+
+function fitCanvasToView() {
+  const vp = document.getElementById('canvasVp');
+  const visible = getFilteredNotes();
+  const pos = window._canvasPos || {};
+  if (!vp || !visible.length) return;
+  let maxX = 400, maxY = 300;
+  for (const n of visible) {
+    const p = pos[n.id];
+    if (!p) continue;
+    maxX = Math.max(maxX, p.x + 330);
+    maxY = Math.max(maxY, p.y + 275);
+  }
+  const zx = (vp.clientWidth - 36) / maxX;
+  const zy = (vp.clientHeight - 36) / maxY;
+  const nextZ = Math.min(1.0, Math.max(0.45, Math.floor(Math.min(zx, zy) * 20) / 20));
+  if (Math.abs(nextZ - canvasZoom) >= 0.02) {
+    canvasZoom = nextZ;
+    render();
+  }
 }
 
 function renderCanvas(board, visible, changedIds) {
   board.className = 'canvas-wrap';
-  const pos = defaultCanvasPos(visible);
-  const edges = window._canvasEdges || [];
+  const pos = computeGraphLayout(visible);
+  const edges = getAllEdges(visible);
   const multiProj = new Set(notes.map(n => n.project).filter(Boolean)).size > 1;
+
+  let maxX = 2200, maxY = 1350;
+  for (const n of visible) {
+    const p = pos[n.id];
+    if (p) { maxX = Math.max(maxX, p.x + 520); maxY = Math.max(maxY, p.y + 420); }
+  }
 
   board.innerHTML = `
     <div class="canvas-controls">
-      <button id="linkModeBtn" class="${linkMode ? 'link-active' : ''}" onclick="toggleLinkMode()">${linkMode ? '🔗 点两张卡片连线中…' : '🔗 拉依赖箭头'}</button>
+      <button class="${linkMode === 'next' ? 'link-active' : ''}" onclick="toggleLinkMode('next')" title="点两张卡片连出前后演进箭头">${linkMode === 'next' ? '🔗 点两张卡连前后…' : '🔗 前后连线 →'}</button>
+      <button class="${linkMode === 'parallel' ? 'link-active' : ''}" onclick="toggleLinkMode('parallel')" title="点两张卡片连出并列关联虚线">${linkMode === 'parallel' ? '⬌ 点两张卡连并列…' : '⬌ 并列连线 ┄'}</button>
       <button onclick="zoomCanvas(-0.1)">－</button>
       <span style="font-size:12px;font-family:monospace;min-width:40px;text-align:center;">${Math.round(canvasZoom * 100)}%</span>
       <button onclick="zoomCanvas(0.1)">＋</button>
-      <button onclick="autoLayoutCanvas()">自动排版</button>
-      <span class="canvas-hint">按住卡片任意处拖动 · 双击卡片看详情 · 按住空白拖画布 · Ctrl+滚轮缩放 · 双击空白秒贴便签</span>
+      <button onclick="fitCanvasToView()" title="缩放以一屏看完整个关系图">适配全图</button>
+      <button onclick="autoLayoutCanvas()" title="按前后关系从左到右自动排成图">🗺 按关系成图</button>
+      <span class="edge-legend"><span><i class="solid"></i>前后演进</span><span><i class="dashed"></i>并列关联</span></span>
+      <span class="canvas-hint">按住卡片拖动 · 双击看详情 · 点连线可删</span>
     </div>
     <div class="canvas-viewport" id="canvasVp">
-      <div class="canvas-stage" id="canvasStage" style="transform:scale(${canvasZoom});">
-        <svg class="canvas-svg" id="canvasSvg">
+      <div class="canvas-stage" id="canvasStage" style="width:${maxX}px;height:${maxY}px;transform:scale(${canvasZoom});">
+        <svg class="canvas-svg" id="canvasSvg" width="${maxX}" height="${maxY}">
           <defs>
-            <marker id="arrowHead" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
-              <polygon class="canvas-arrow" points="0 0, 9 3.5, 0 7"></polygon>
+            <marker id="arrowHead" markerWidth="10" markerHeight="8" refX="8.5" refY="4" orient="auto">
+              <polygon class="canvas-arrow" points="0 0.5, 9.5 4, 0 7.5"></polygon>
+            </marker>
+            <marker id="dotMark" markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto">
+              <circle class="canvas-dot" cx="3.5" cy="3.5" r="2.6"></circle>
             </marker>
           </defs>
         </svg>
@@ -1123,6 +1277,7 @@ function renderCanvas(board, visible, changedIds) {
   const vp = document.getElementById('canvasVp');
   const stage = document.getElementById('canvasStage');
   const svg = document.getElementById('canvasSvg');
+  const nodeEls = {};
 
   vp.ondblclick = e => {
     if (e.target !== stage && e.target !== vp) return;
@@ -1151,23 +1306,62 @@ function renderCanvas(board, visible, changedIds) {
     zoomCanvas(e.deltaY < 0 ? 0.1 : -0.1);
   };
 
+  function computeEdgePath(aPos, aEl, bPos, bEl) {
+    const aw = (aEl && aEl.offsetWidth) || 285, ah = (aEl && aEl.offsetHeight) || 205;
+    const bw = (bEl && bEl.offsetWidth) || 285, bh = (bEl && bEl.offsetHeight) || 205;
+    const acx = aPos.x + aw / 2, acy = aPos.y + ah / 2;
+    const bcx = bPos.x + bw / 2, bcy = bPos.y + bh / 2;
+    const dx = bcx - acx, dy = bcy - acy;
+
+    let x1, y1, x2, y2, c1x, c1y, c2x, c2y;
+    if (Math.abs(dx) >= Math.abs(dy) * 0.72) {
+      if (dx >= 0) {
+        x1 = aPos.x + aw; y1 = acy; x2 = bPos.x; y2 = bcy;
+      } else {
+        x1 = aPos.x; y1 = acy; x2 = bPos.x + bw; y2 = bcy;
+      }
+      const bend = Math.max(48, Math.abs(x2 - x1) * 0.45);
+      const dir = dx >= 0 ? 1 : -1;
+      c1x = x1 + dir * bend; c1y = y1; c2x = x2 - dir * bend; c2y = y2;
+    } else {
+      if (dy >= 0) {
+        x1 = acx; y1 = aPos.y + ah; x2 = bcx; y2 = bPos.y;
+      } else {
+        x1 = acx; y1 = aPos.y; x2 = bcx; y2 = bPos.y + bh;
+      }
+      const bend = Math.max(42, Math.abs(y2 - y1) * 0.45);
+      const dir = dy >= 0 ? 1 : -1;
+      c1x = x1; c1y = y1 + dir * bend; c2x = x2; c2y = y2 - dir * bend;
+    }
+    return `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`;
+  }
+
   function drawEdges() {
     svg.querySelectorAll('.canvas-edge').forEach(el => el.remove());
-    const visIds = new Set(visible.map(n => n.id));
-    edges.forEach((ed, idx) => {
-      if (!visIds.has(ed.from) || !visIds.has(ed.to)) return;
+    const curEdges = getAllEdges(visible);
+    curEdges.forEach(ed => {
       const a = pos[ed.from], b = pos[ed.to];
       if (!a || !b) return;
-      const x1 = a.x + 285, y1 = a.y + 72;
-      const x2 = b.x, y2 = b.y + 72;
-      const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('class', 'canvas-edge');
-      path.setAttribute('marker-end', 'url(#arrowHead)');
-      path.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+      path.setAttribute('class', `canvas-edge ${ed.type}`);
+      if (ed.type === 'parallel') {
+        path.setAttribute('marker-start', 'url(#dotMark)');
+        path.setAttribute('marker-end', 'url(#dotMark)');
+      } else {
+        path.setAttribute('marker-end', 'url(#arrowHead)');
+      }
+      path.setAttribute('d', computeEdgePath(a, nodeEls[ed.from], b, nodeEls[ed.to]));
+      const titleEl = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+      titleEl.textContent = (ed.type === 'parallel' ? '并列关联关系' : '前后演进关系') + '（点击可删除/隐藏）';
+      path.appendChild(titleEl);
       path.onclick = () => {
-        window._canvasEdges.splice(idx, 1);
-        persist(); drawEdges(); toast('已删除依赖连线');
+        if (ed.auto) {
+          window._hiddenAutoEdges = [...new Set([...(window._hiddenAutoEdges || []), ed.key])];
+          persist(); drawEdges(); toast('已隐藏该关系连线（点「按关系成图」可恢复）');
+        } else if (ed.manualIdx >= 0) {
+          window._canvasEdges.splice(ed.manualIdx, 1);
+          persist(); drawEdges(); toast('已删除连线');
+        }
       };
       svg.appendChild(path);
     });
@@ -1180,17 +1374,20 @@ function renderCanvas(board, visible, changedIds) {
     wrap.style.top = pos[n.id].y + 'px';
     const card = buildCard(n, { multiProj, changed: changedIds.has(n.id), canvas: true });
     wrap.appendChild(card);
+    nodeEls[n.id] = wrap;
 
     wrap.onmousedown = e => {
       if (e.target.closest('button') || e.target.closest('.stage-pill')) return;
       if (linkMode) {
         e.preventDefault();
         if (!linkSourceId) {
-          linkSourceId = n.id; render(); toast('已选起点，再点目标卡片完成连线');
+          linkSourceId = n.id; render();
+          toast(linkMode === 'parallel' ? '已选第一张卡，再点并列关联卡' : '已选前置卡，再点后续演进卡');
         } else if (linkSourceId !== n.id) {
           window._canvasEdges = window._canvasEdges || [];
-          window._canvasEdges.push({ from: linkSourceId, to: n.id });
-          linkSourceId = null; linkMode = false; persist(); render(); toast('已创建依赖箭头');
+          window._canvasEdges.push({ from: linkSourceId, to: n.id, type: linkMode });
+          const label = linkMode === 'parallel' ? '并列虚线' : '前后箭头';
+          linkSourceId = null; linkMode = ''; persist(); render(); toast(`已创建${label}`);
         }
         return;
       }
@@ -1204,7 +1401,7 @@ function renderCanvas(board, visible, changedIds) {
         if (!moved && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - startY) < 3) return;
         moved = true;
         pos[n.id].x = Math.max(10, Math.round(origX + (ev.clientX - startX) / canvasZoom));
-        pos[n.id].y = Math.max(55, Math.round(origY + (ev.clientY - startY) / canvasZoom));
+        pos[n.id].y = Math.max(14, Math.round(origY + (ev.clientY - startY) / canvasZoom));
         wrap.style.left = pos[n.id].x + 'px';
         wrap.style.top = pos[n.id].y + 'px';
         drawEdges();
@@ -1224,11 +1421,13 @@ function renderCanvas(board, visible, changedIds) {
   drawEdges();
 }
 
-function toggleLinkMode() {
-  linkMode = !linkMode; linkSourceId = null; render();
+function toggleLinkMode(type = 'next') {
+  linkMode = (linkMode === type) ? '' : type;
+  linkSourceId = null;
+  render();
 }
 function zoomCanvas(delta) {
-  canvasZoom = Math.min(1.4, Math.max(0.55, Math.round((canvasZoom + delta) * 10) / 10));
+  canvasZoom = Math.min(1.4, Math.max(0.45, Math.round((canvasZoom + delta) * 100) / 100));
   render();
 }
 
@@ -1463,7 +1662,7 @@ document.querySelectorAll('.cdot').forEach(btn => {
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
   if (e.key === 'Escape') {
-    closeDrawer(); linkMode = false; linkSourceId = null;
+    closeDrawer(); linkMode = ''; linkSourceId = null;
     if (document.getElementById('noteModal').open) document.getElementById('noteModal').close();
     if (document.getElementById('settingsModal').open) document.getElementById('settingsModal').close();
     render();
@@ -1477,10 +1676,11 @@ document.addEventListener('keydown', e => {
 loadState();
 lastSyncStamp = String(window.BOARD_SYNCED_AT || '');
 knownSignatures = snapshotSigs();
-// Support optional URL hash e.g. #view=swimlane&theme=dark&settings=1&open=0
+// Support optional URL hash e.g. #view=swimlane&theme=dark&settings=1&fit=1&open=0
 const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
 setTheme(hashParams.get('theme') || themeMode, !hashParams.get('theme'));
 setView(hashParams.get('view') || viewMode, !hashParams.get('view'));
+if (hashParams.get('fit') === '1') setTimeout(fitCanvasToView, 60);
 if (hashParams.get('settings') === '1') openSettings();
 if (hashParams.has('open') && notes.length) {
   const idx = Number(hashParams.get('open')) || 0;
@@ -1566,6 +1766,9 @@ def collect_notes(root: Path, project: str = ""):
             "files": files,
             "docs": docs,
             "doc_times": doc_times,
+            "depends_on": meta.get("depends_on") or [],
+            "related": meta.get("related") or [],
+            "links": meta.get("links") or [],
             "updated_at": meta.get("updated_at") or mtime,
         })
     return notes
