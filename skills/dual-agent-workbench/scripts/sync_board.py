@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scan .ai-tasks/<slug>/ folders, emit board_data.js (with 01-04 docs), and auto-create board.html."""
+"""Scan .ai-tasks/<slug>/ folders, emit board_data.js (with 01-04 docs & timestamps), and auto-create board.html."""
 import argparse
 import json
 from datetime import datetime
@@ -37,33 +37,37 @@ BOARD_HTML = r"""<!DOCTYPE html>
     min-height: 100vh;
   }
   header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 14px;
-    padding: 14px 22px;
-    background: #fffdf8;
-    border-bottom: 1px solid #e1dad0;
-    position: sticky;
-    top: 0;
-    z-index: 20;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px 14px; padding: 12px 22px; background: #fffdf8;
+    border-bottom: 1px solid #e1dad0; position: sticky; top: 0; z-index: 25;
   }
-  .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .brand h1 { margin: 0; font-size: 17px; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
   .sync-badge {
     font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px;
     background: #eef4f8; color: var(--accent); border: 1px solid #cfe0ee;
   }
+  .attn-badge {
+    font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+    background: #ffe3ea; color: #a61e3c; border: 1px solid #f2b4c3; display: none;
+  }
+  .attn-badge.show { display: inline-block; }
   .toolbar { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .view-switch {
+    display: inline-flex; background: #f2ede3; border: 1px solid #ddd5c7; border-radius: 9px; padding: 2px; gap: 2px;
+  }
+  .view-switch button {
+    border: none; background: transparent; padding: 5px 10px; font-size: 12px; border-radius: 7px; transform: none;
+  }
+  .view-switch button.active { background: #fffdf8; color: var(--accent); font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
   .search-box {
     border: 1px solid #d5cdc0; background: #faf8f3; color: var(--ink);
-    padding: 6px 10px; border-radius: 8px; font-size: 13px; width: 190px;
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; width: 175px;
   }
   .search-box:focus { outline: 2px solid #b8d3ea; background: #fff; }
   .color-filters { display: flex; gap: 4px; align-items: center; background: #f5f1e8; padding: 4px 6px; border-radius: 8px; border: 1px solid #e1dad0; }
   .cdot {
-    width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.16);
+    width: 15px; height: 15px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.16);
     cursor: pointer; padding: 0; transition: transform 0.12s;
   }
   .cdot:hover { transform: scale(1.15); }
@@ -73,9 +77,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .cdot.yellow { background: var(--yellow); }
   .cdot.blue { background: var(--blue); }
   .cdot.green { background: var(--green); }
-  .proj-bar {
-    display: none; gap: 6px; flex-wrap: wrap; padding: 10px 24px 0; align-items: center;
-  }
+  .proj-bar { display: none; gap: 6px; flex-wrap: wrap; padding: 10px 22px 0; align-items: center; }
   .proj-bar.show { display: flex; }
   .proj-pill {
     font-size: 12px; padding: 4px 10px; border-radius: 999px;
@@ -83,58 +85,81 @@ BOARD_HTML = r"""<!DOCTYPE html>
   }
   .proj-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
   button {
-    border: 1px solid #d5cdc0;
-    background: #fff;
-    color: var(--ink);
-    padding: 6px 11px;
-    border-radius: 8px;
-    font-size: 12.5px;
-    cursor: pointer;
+    border: 1px solid #d5cdc0; background: #fff; color: var(--ink);
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; cursor: pointer;
     transition: all 0.15s ease;
   }
   button:hover { background: #f5f1e8; transform: translateY(-1px); }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   button.primary:hover { background: #224b6e; }
   button.toggle-on { background: #e6f4ea; border-color: #8cc99b; color: #1d5a2e; }
-  main {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(265px, 1fr));
-    gap: 16px;
-    padding: 16px 22px 36px;
-    overflow-x: auto;
+  button.link-active { background: #fff0c2; border-color: #d7a62f; color: #6e4f00; font-weight: 700; }
+
+  /* 4-Column Kanban */
+  main.kanban {
+    display: grid; grid-template-columns: repeat(4, minmax(265px, 1fr));
+    gap: 16px; padding: 16px 22px 36px; overflow-x: auto;
   }
   .col {
-    background: var(--panel);
-    border-radius: 14px;
-    padding: 12px;
-    min-height: 72vh;
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-    border: 1px solid #dfd8cc;
+    background: var(--panel); border-radius: 14px; padding: 12px; min-height: 70vh;
+    display: flex; flex-direction: column; gap: 11px; border: 1px solid #dfd8cc;
   }
   .col.drag-over { outline: 2px dashed var(--accent); background: #e3ecf4; }
-  .col-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 4px 6px;
-    font-weight: 700;
-    font-size: 14px;
+  .col-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px; font-weight: 700; font-size: 14px; }
+  .count { font-size: 12px; background: rgba(0,0,0,0.08); padding: 2px 8px; border-radius: 999px; }
+
+  /* Miro-Style Frames / Swimlanes */
+  main.swimlane { display: flex; flex-direction: column; gap: 18px; padding: 16px 22px 40px; }
+  .frame-box {
+    background: #fbf8f1; border: 1.5px solid #d9d0c1; border-radius: 16px; padding: 14px 16px;
+    box-shadow: 0 4px 14px rgba(36,34,31,0.06);
   }
-  .count {
-    font-size: 12px;
-    background: rgba(0,0,0,0.08);
-    padding: 2px 8px;
-    border-radius: 999px;
+  .frame-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px dashed #dcd4c6;
   }
+  .frame-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .frame-grid { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 12px; overflow-x: auto; }
+  .frame-col {
+    background: #f1ece2; border-radius: 11px; padding: 9px; min-height: 140px;
+    display: flex; flex-direction: column; gap: 9px; border: 1px solid #e3dccf;
+  }
+  .frame-col-head { font-size: 12px; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; padding: 0 4px 4px; }
+
+  /* Miro Freeform Dot-Grid Canvas */
+  main.canvas-wrap { position: relative; height: calc(100vh - 115px); overflow: hidden; padding: 0; }
+  .canvas-controls {
+    position: absolute; top: 12px; left: 18px; z-index: 15; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    background: rgba(255,253,248,0.92); backdrop-filter: blur(6px); padding: 6px 10px;
+    border-radius: 10px; border: 1px solid #ddd5c7; box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  }
+  .canvas-hint { font-size: 11.5px; color: var(--muted); margin-left: 4px; }
+  .canvas-viewport {
+    width: 100%; height: 100%; overflow: auto;
+    background-color: #f6f3ec;
+    background-image: radial-gradient(#cfc6b7 1.15px, transparent 1.15px);
+    background-size: 22px 22px;
+  }
+  .canvas-stage {
+    position: relative; width: 2200px; height: 1350px; transform-origin: 0 0;
+  }
+  .canvas-svg {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;
+  }
+  .canvas-edge {
+    fill: none; stroke: #2c5f8a; stroke-width: 2.2; stroke-dasharray: 6 4;
+    pointer-events: stroke; cursor: pointer; opacity: 0.78;
+  }
+  .canvas-edge:hover { stroke: #c0392b; stroke-width: 3.2; opacity: 1; }
+  .canvas-node {
+    position: absolute; width: 285px; z-index: 5; cursor: grab; user-select: none;
+  }
+  .canvas-node.linking-src { outline: 3px solid #d7a62f; border-radius: 11px; }
+
+  /* Sticky Note Card */
   .note {
-    border-radius: 10px;
-    padding: 12px 13px;
-    box-shadow: var(--shadow);
-    cursor: grab;
-    position: relative;
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    border-radius: 10px; padding: 11px 13px; box-shadow: var(--shadow);
+    cursor: grab; position: relative; transition: transform 0.12s ease, box-shadow 0.12s ease;
     border: 1px solid rgba(0,0,0,0.06);
   }
   .note:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(36, 34, 31, 0.14); }
@@ -144,81 +169,105 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .note.blue { background: var(--blue); }
   .note.green { background: var(--green); }
   .note.pink { background: var(--pink); }
-  .note-title {
-    font-weight: 700; font-size: 14px; margin: 0 0 6px; line-height: 1.35; cursor: pointer;
-  }
+  .note-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+  .note-title { font-weight: 700; font-size: 13.5px; line-height: 1.35; cursor: pointer; flex: 1; }
   .note-title:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .intervene-pill {
+    font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; white-space: nowrap;
+    background: #b92b4c; color: #fff; box-shadow: 0 0 0 0 rgba(185,43,76,0.5);
+    animation: softBeat 2.2s infinite;
+  }
+  .intervene-pill.review { background: #b26b00; animation: none; }
+  @keyframes softBeat {
+    0% { box-shadow: 0 0 0 0 rgba(185,43,76,0.45); }
+    70% { box-shadow: 0 0 0 6px rgba(185,43,76,0); }
+    100% { box-shadow: 0 0 0 0 rgba(185,43,76,0); }
+  }
   .note-desc {
-    font-size: 12.5px; color: #3d3933; margin: 0 0 9px; line-height: 1.48;
+    font-size: 12.2px; color: #3d3933; margin: 0 0 8px; line-height: 1.46;
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
     white-space: pre-wrap; word-break: break-word;
   }
-  .meta { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
   .tag {
-    font-size: 11px;
-    padding: 2px 7px;
-    border-radius: 6px;
-    background: rgba(255,255,255,0.72);
-    border: 1px solid rgba(0,0,0,0.08);
+    font-size: 10.8px; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255,255,255,0.74); border: 1px solid rgba(0,0,0,0.08);
   }
   .tag.branch { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
   .tag.proj { background: #24221f; color: #fffdf8; border-color: #24221f; }
-  .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
+  .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 7px; }
   .stage-pill {
-    font-size: 10.5px; text-align: center; padding: 3px 2px; border-radius: 6px;
+    font-size: 10.5px; text-align: center; padding: 2.5px 2px; border-radius: 6px;
     background: rgba(255,255,255,0.45); color: #7a7369; border: 1px dashed rgba(0,0,0,0.12);
     cursor: default; user-select: none;
   }
   .stage-pill.done {
-    background: rgba(255,255,255,0.88); color: #1d5a2e; border: 1px solid rgba(29,90,46,0.28);
+    background: rgba(255,255,255,0.9); color: #1d5a2e; border: 1px solid rgba(29,90,46,0.28);
     font-weight: 600; cursor: pointer;
   }
   .stage-pill.done:hover { background: #fff; border-color: var(--accent); color: var(--accent); }
   .note-actions {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 6px;
-    border-top: 1px dashed rgba(0,0,0,0.12);
-    padding-top: 7px;
-    font-size: 11px;
+    display: flex; justify-content: space-between; align-items: center; gap: 5px;
+    border-top: 1px dashed rgba(0,0,0,0.12); padding-top: 6px; font-size: 10.8px;
   }
-  .note-actions button { padding: 3px 7px; font-size: 11px; border-radius: 6px; }
+  .note-actions button { padding: 2.5px 6px; font-size: 10.8px; border-radius: 6px; }
   .note-actions button.approve { background: #e6f4ea; border-color: #8cc99b; color: #1d5a2e; font-weight: 600; }
+
+  /* Quick Inline Sticky Input */
+  .quick-sticky {
+    display: flex; gap: 6px; margin-top: auto; padding-top: 6px;
+  }
+  .quick-sticky input {
+    flex: 1; border: 1px dashed #c8bfb0; background: #fffbe0; border-radius: 8px;
+    padding: 7px 10px; font-size: 12.5px; color: var(--ink);
+  }
+  .quick-sticky input:focus { outline: 2px solid #e0c965; border-style: solid; background: #fff8c8; }
+
   .fold-btn {
     width: 100%; border-style: dashed; background: rgba(255,255,255,0.55); color: var(--muted);
     font-size: 12px; padding: 7px;
   }
-  .empty { text-align: center; color: var(--muted); font-size: 12px; padding: 24px 8px; border: 1px dashed #cfc7ba; border-radius: 10px; }
+  .empty { text-align: center; color: var(--muted); font-size: 12px; padding: 20px 8px; border: 1px dashed #cfc7ba; border-radius: 10px; }
 
-  /* Right Detail Drawer (Warm Paper Style) */
+  /* Right Detail Drawer + Timeline */
   .drawer-mask {
     position: fixed; inset: 0; background: rgba(20, 18, 15, 0.35); z-index: 40;
     opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
   }
   .drawer-mask.open { opacity: 1; pointer-events: auto; }
   .drawer {
-    position: fixed; top: 0; right: 0; height: 100vh; width: min(680px, 94vw);
+    position: fixed; top: 0; right: 0; height: 100vh; width: min(700px, 94vw);
     background: #fffdf8; border-left: 1px solid #dfd8cc; box-shadow: -12px 0 36px rgba(36,34,31,0.18);
     z-index: 50; transform: translateX(100%); transition: transform 0.2s ease;
     display: flex; flex-direction: column;
   }
   .drawer.open { transform: translateX(0); }
   .drawer-head {
-    padding: 16px 20px 12px; border-bottom: 1px solid #e6dfd4; background: #faf7f0;
+    padding: 15px 20px 11px; border-bottom: 1px solid #e6dfd4; background: #faf7f0;
     display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
   }
   .drawer-head h2 { margin: 0 0 6px; font-size: 17px; }
+  .timeline-bar {
+    display: flex; align-items: center; gap: 6px; padding: 9px 20px; background: #f5f1e8;
+    border-bottom: 1px solid #e6dfd4; font-size: 11.5px; overflow-x: auto; flex-wrap: nowrap;
+  }
+  .tl-node {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+    background: #fffdf8; border: 1px solid #dcd4c6; color: var(--muted); white-space: nowrap;
+  }
+  .tl-node.hit { border-color: #8cc99b; background: #eef8f0; color: #1d5a2e; font-weight: 600; cursor: pointer; }
+  .tl-arrow { color: #a79e91; font-size: 11px; }
+  .tl-dur { margin-left: auto; font-family: ui-monospace, Consolas, monospace; color: var(--accent); font-weight: 600; white-space: nowrap; }
   .drawer-tabs {
-    display: flex; gap: 6px; padding: 10px 20px; border-bottom: 1px solid #e6dfd4; background: #fffdf8; flex-wrap: wrap;
+    display: flex; gap: 6px; padding: 9px 20px; border-bottom: 1px solid #e6dfd4; background: #fffdf8; flex-wrap: wrap;
   }
   .dtab {
-    font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 1px solid #d5cdc0; background: #f6f3ec; color: var(--muted);
+    font-size: 12.2px; padding: 5px 10px; border-radius: 8px; border: 1px solid #d5cdc0; background: #f6f3ec; color: var(--muted);
   }
   .dtab.has { color: var(--ink); background: #fff; }
   .dtab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
   .drawer-body {
-    flex: 1; overflow-y: auto; padding: 16px 22px 28px; font-size: 13.5px; line-height: 1.65; color: #2b2824;
+    flex: 1; overflow-y: auto; padding: 15px 22px 28px; font-size: 13.5px; line-height: 1.65; color: #2b2824;
   }
   .drawer-body h1, .drawer-body h2, .drawer-body h3 { margin: 14px 0 6px; color: var(--ink); }
   .drawer-body h1 { font-size: 17px; border-bottom: 1px solid #ebe5da; padding-bottom: 4px; }
@@ -228,14 +277,12 @@ BOARD_HTML = r"""<!DOCTYPE html>
     background: #24221f; color: #f6f3ec; padding: 10px 12px; border-radius: 8px;
     overflow-x: auto; font: 12px/1.5 ui-monospace, Consolas, monospace;
   }
-  .drawer-body code {
-    background: #efeae0; padding: 1px 5px; border-radius: 4px; font: 12px ui-monospace, Consolas, monospace;
-  }
+  .drawer-body code { background: #efeae0; padding: 1px 5px; border-radius: 4px; font: 12px ui-monospace, Consolas, monospace; }
   .drawer-body pre code { background: none; padding: 0; }
   .drawer-body blockquote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid var(--accent); background: #f4f1ea; color: #4b463e; border-radius: 0 6px 6px 0; }
   .drawer-body ul { padding-left: 20px; margin: 6px 0; }
   .drawer-foot {
-    padding: 12px 20px; border-top: 1px solid #e6dfd4; background: #faf7f0;
+    padding: 11px 20px; border-top: 1px solid #e6dfd4; background: #faf7f0;
     display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
   }
 
@@ -262,10 +309,19 @@ BOARD_HTML = r"""<!DOCTYPE html>
 <body>
 <header>
   <div class="brand">
-    <h1><span id="boardTitle">📌 双 Agent 便签看板</span><span class="sync-badge" id="syncBadge">等待数据</span></h1>
-    <p>铁律：1 张便签 = 1 条基线分支 = 1 个写手 + 1 个只读审查者（点便签可原地看 01~04 文档 · 快捷键：/ 搜索 · N 新建 · Esc 关闭）</p>
+    <h1>
+      <span id="boardTitle">📌 双 Agent 便签看板</span>
+      <span class="sync-badge" id="syncBadge">等待数据</span>
+      <span class="attn-badge" id="attnBadge"></span>
+    </h1>
+    <p>1 张便签 = 1 条基线分支 = 1 写手 + 1 只读审查 · 点卡片看 01~04 文档与耗时轴 · 快捷键：/ 搜索 · N 新建 · Esc 关闭</p>
   </div>
   <div class="toolbar">
+    <div class="view-switch" role="tablist" aria-label="视图切换">
+      <button id="vKanban" class="active" onclick="setView('kanban')">📋 看板</button>
+      <button id="vSwimlane" onclick="setView('swimlane')">🗂 泳道画框</button>
+      <button id="vCanvas" onclick="setView('canvas')">🧩 自由白板</button>
+    </div>
     <input id="searchInput" class="search-box" type="search" placeholder="筛选标题 / 分支 / 摘要..." />
     <div class="color-filters" title="按便签颜色筛选">
       <button class="cdot all active" data-c="all" title="全部颜色"></button>
@@ -274,8 +330,8 @@ BOARD_HTML = r"""<!DOCTYPE html>
       <button class="cdot blue" data-c="blue" title="调研 / 方案"></button>
       <button class="cdot green" data-c="green" title="已验证 / 已归档"></button>
     </div>
-    <button id="autoBtn" class="toggle-on" onclick="toggleAutoSync()">🔄 自动同步 5s</button>
-    <button class="primary" onclick="openModal()">+ 新建便签</button>
+    <button id="autoBtn" class="toggle-on" onclick="toggleAutoSync()">🔄 5s热更</button>
+    <button class="primary" onclick="openModal()">+ 便签</button>
     <button onclick="exportJSON()">导出</button>
     <button onclick="document.getElementById('importFile').click()">导入</button>
     <input id="importFile" type="file" accept=".json" style="display:none" onchange="importJSON(event)" />
@@ -283,9 +339,9 @@ BOARD_HTML = r"""<!DOCTYPE html>
 </header>
 
 <div id="projBar" class="proj-bar"></div>
-<main id="board"></main>
+<main id="board" class="kanban"></main>
 
-<!-- Slide-out Detail Drawer -->
+<!-- Right Detail Drawer -->
 <div id="drawerMask" class="drawer-mask" onclick="closeDrawer()"></div>
 <aside id="drawer" class="drawer" aria-hidden="true">
   <div class="drawer-head">
@@ -295,6 +351,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
     </div>
     <button onclick="closeDrawer()">✕ 关闭</button>
   </div>
+  <div class="timeline-bar" id="dTimeline"></div>
   <div class="drawer-tabs" id="dTabs"></div>
   <div class="drawer-body" id="dBody"></div>
   <div class="drawer-foot">
@@ -328,18 +385,18 @@ BOARD_HTML = r"""<!DOCTYPE html>
       <div class="field">
         <label>唯一写手 → 只读审查者</label>
         <select id="fRoles">
+          <option value="主笔 → 只读审查">主笔 → 只读审查</option>
           <option value="Antigravity → Codex(只读)">Antigravity 写 → Codex 审</option>
           <option value="Codex → Antigravity(只读)">Codex 写 → Antigravity 审</option>
-          <option value="主笔 → 只读审查">主笔 → 只读审查</option>
         </select>
       </div>
       <div class="field">
         <label>便签颜色 / 优先级</label>
         <select id="fColor">
           <option value="yellow">🟡 常规（黄）</option>
-          <option value="pink">🔴 阻塞 / 等拍板（粉）</option>
+          <option value="pink">🔴 阻塞 / 待我拍板（粉）</option>
           <option value="blue">🔵 调研 / 方案中（蓝）</option>
-          <option value="green">🟢 已验证 / 可上线（绿）</option>
+          <option value="green">🟢 已验证 / 可归档（绿）</option>
         </select>
       </div>
     </div>
@@ -379,14 +436,21 @@ const STAGES = [
   { file: '03_review.md',   short: '互审', label: '03 交叉互审' },
   { file: '04_delivery.md', short: '交付', label: '04 交付记录' },
 ];
-const STORAGE_KEY = 'dual_agent_sticky_board_v2::' + location.pathname;
-const COL_OVERRIDE_KEY = 'dual_agent_sticky_cols_v2::' + location.pathname;
+const NS = location.pathname;
+const STORAGE_KEY      = 'dual_agent_sticky_board_v3::' + NS;
+const COL_OVERRIDE_KEY = 'dual_agent_sticky_cols_v3::' + NS;
+const CANVAS_POS_KEY   = 'dual_agent_canvas_pos_v3::' + NS;
+const CANVAS_EDGE_KEY  = 'dual_agent_canvas_edges_v3::' + NS;
 const DONE_VISIBLE_DEFAULT = 3;
 
+let viewMode = 'kanban';
 let filterColor = 'all';
 let filterProject = 'all';
 let showAllDone = false;
 let autoSyncOn = true;
+let canvasZoom = 1.0;
+let linkMode = false;
+let linkSourceId = null;
 let lastSyncStamp = '';
 let knownSignatures = {};
 let notes = [];
@@ -412,11 +476,16 @@ function escapeHtml(s) {
 }
 function escapeAttr(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
 
+function readJson(k, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? fallback : v; } catch { return fallback; }
+}
+
 function loadState() {
-  let colOverrides = {};
-  let localNotes = [];
-  try { colOverrides = JSON.parse(localStorage.getItem(COL_OVERRIDE_KEY) || '{}') || {}; } catch {}
-  try { localNotes = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') || []; } catch {}
+  const colOverrides = readJson(COL_OVERRIDE_KEY, {});
+  const localNotes = readJson(STORAGE_KEY, []);
+  window._colOverrides = colOverrides;
+  window._canvasPos = readJson(CANVAS_POS_KEY, {});
+  window._canvasEdges = readJson(CANVAS_EDGE_KEY, []);
 
   const rawAuto = Array.isArray(window.BOARD_AUTO_NOTES)
     ? window.BOARD_AUTO_NOTES
@@ -432,18 +501,19 @@ function loadState() {
       title: n.title || slug,
       col: colOverrides[id] ? normCol(colOverrides[id]) : normCol(n.col),
       color: normColor(n.color),
+      blocked: Boolean(n.blocked) || normColor(n.color) === 'pink',
       branch: n.branch || '',
       roles: normRoles(n.roles),
       desc: n.desc || n.summary || '',
       files,
       docs: n.docs || {},
+      doc_times: n.doc_times || {},
       updated_at: n.updated_at || ''
     };
   });
 
   const autoKeys = new Set(autoNotes.map(n => n.project + '::' + n.slug));
   notes = [...autoNotes, ...localNotes.filter(n => !n.auto && !autoKeys.has((n.project || '') + '::' + n.slug))];
-  window._colOverrides = colOverrides;
 
   if (window.BOARD_PROJECT) {
     document.title = `双 Agent 便签看板 · ${window.BOARD_PROJECT}`;
@@ -451,11 +521,22 @@ function loadState() {
   }
   document.getElementById('syncBadge').textContent =
     window.BOARD_SYNCED_AT ? `已同步 ${window.BOARD_SYNCED_AT.slice(5)}` : '已加载';
+
+  const needAttn = notes.filter(n => n.blocked || n.col === 'review').length;
+  const attnEl = document.getElementById('attnBadge');
+  if (needAttn > 0) {
+    attnEl.textContent = `🙋 ${needAttn} 项待我介入/复核`;
+    attnEl.classList.add('show');
+  } else {
+    attnEl.classList.remove('show');
+  }
 }
 
 function persist() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(notes.filter(n => !n.auto)));
   localStorage.setItem(COL_OVERRIDE_KEY, JSON.stringify(window._colOverrides || {}));
+  localStorage.setItem(CANVAS_POS_KEY, JSON.stringify(window._canvasPos || {}));
+  localStorage.setItem(CANVAS_EDGE_KEY, JSON.stringify(window._canvasEdges || []));
 }
 
 function toast(msg) {
@@ -465,10 +546,29 @@ function toast(msg) {
   setTimeout(() => el.classList.remove('show'), 2200);
 }
 
+function setView(mode) {
+  viewMode = ['kanban', 'swimlane', 'canvas'].includes(mode) ? mode : 'kanban';
+  document.getElementById('vKanban').classList.toggle('active', viewMode === 'kanban');
+  document.getElementById('vSwimlane').classList.toggle('active', viewMode === 'swimlane');
+  document.getElementById('vCanvas').classList.toggle('active', viewMode === 'canvas');
+  linkMode = false; linkSourceId = null;
+  render();
+}
+
+function getFilteredNotes() {
+  const kw = document.getElementById('searchInput').value.trim().toLowerCase();
+  return notes.filter(n => {
+    if (filterProject !== 'all' && n.project !== filterProject) return false;
+    if (filterColor !== 'all' && normColor(n.color) !== filterColor) return false;
+    if (kw && !(n.title + ' ' + n.branch + ' ' + n.desc + ' ' + n.slug + ' ' + n.project).toLowerCase().includes(kw)) return false;
+    return true;
+  });
+}
+
 function renderProjectBar() {
   const bar = document.getElementById('projBar');
   const projects = [...new Set(notes.map(n => n.project).filter(Boolean))];
-  if (projects.length <= 1) { bar.classList.remove('show'); return; }
+  if (projects.length <= 1 || viewMode === 'swimlane') { bar.classList.remove('show'); return; }
   bar.classList.add('show');
   bar.innerHTML = `<span style="font-size:12px;color:#6c665d;">项目筛选：</span>` +
     ['all', ...projects].map(p => {
@@ -477,22 +577,83 @@ function renderProjectBar() {
       return `<button class="proj-pill ${active}" onclick="setProject('${escapeAttr(p)}')">${p === 'all' ? '全部项目' : escapeHtml(p)} (${cnt})</button>`;
     }).join('');
 }
-
 function setProject(p) { filterProject = p; render(); }
 
-function render(changedIds = new Set()) {
-  renderProjectBar();
-  const kw = document.getElementById('searchInput').value.trim().toLowerCase();
-  const multiProj = new Set(notes.map(n => n.project).filter(Boolean)).size > 1;
-  const visible = notes.filter(n => {
-    if (filterProject !== 'all' && n.project !== filterProject) return false;
-    if (filterColor !== 'all' && normColor(n.color) !== filterColor) return false;
-    if (kw && !(n.title + ' ' + n.branch + ' ' + n.desc + ' ' + n.slug + ' ' + n.project).toLowerCase().includes(kw)) return false;
-    return true;
-  });
+function buildCard(n, opts = {}) {
+  const { multiProj = false, changed = false, compact = false, canvas = false } = opts;
+  const card = document.createElement('article');
+  card.className = `note ${normColor(n.color)}${changed ? ' flash' : ''}`;
+  if (!canvas) {
+    card.draggable = true;
+    card.ondragstart = e => e.dataTransfer.setData('text/plain', n.id);
+  }
 
-  const board = document.getElementById('board');
-  board.innerHTML = '';
+  let badgeHtml = '';
+  if (n.blocked || normColor(n.color) === 'pink') {
+    badgeHtml = `<span class="intervene-pill">🙋 待我拍板</span>`;
+  } else if (n.col === 'review') {
+    badgeHtml = `<span class="intervene-pill review">👀 待复核</span>`;
+  }
+
+  const stageHtml = STAGES.map(st => {
+    const has = (n.files && n.files.includes(st.file)) || (n.docs && n.docs[st.file]);
+    const cls = has ? 'stage-pill done' : 'stage-pill';
+    const click = has ? `onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}','${st.file}')"` : '';
+    return `<span class="${cls}" ${click} title="${st.label}">${has ? '✓' : '○'} ${st.short}</span>`;
+  }).join('');
+
+  const taskPath = `.ai-tasks/${n.slug || n.id}/`;
+  const approveBtn = n.col === 'review'
+    ? `<button class="approve" onclick="event.stopPropagation();copyApprove('${escapeAttr(n.id)}')" title="复制放行指令">放行</button>` : '';
+  card.innerHTML = `
+    <div class="note-head">
+      <div class="note-title" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">${n.auto ? '⚡ ' : ''}${escapeHtml(n.title)}</div>
+      ${badgeHtml}
+    </div>
+    <div class="meta">
+      ${multiProj && n.project ? `<span class="tag proj">${escapeHtml(n.project)}</span>` : ''}
+      ${n.branch ? `<span class="tag branch">${escapeHtml(n.branch)}</span>` : ''}
+      <span class="tag">${escapeHtml(n.roles)}</span>
+      ${n.updated_at ? `<span class="tag">${escapeHtml(n.updated_at.replace('T',' ').slice(5,16))}</span>` : ''}
+    </div>
+    ${n.desc ? `<div class="note-desc" title="${escapeAttr(n.desc)}">${escapeHtml(n.desc)}</div>` : ''}
+    ${compact ? '' : `<div class="stages">${stageHtml}</div>`}
+    <div class="note-actions">
+      <span style="color:#5b554c;font-family:monospace;">${escapeHtml(taskPath)}</span>
+      <div style="display:flex;gap:4px;">
+        <button onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}')">看全文</button>
+        ${approveBtn}
+        <button onclick="event.stopPropagation();copyCmd('${escapeAttr(n.id)}')" title="复制接棒指令">接棒</button>
+        ${n.auto ? '' : `<button onclick="event.stopPropagation();openModal('${escapeAttr(n.id)}')">改</button><button onclick="event.stopPropagation();delNote('${escapeAttr(n.id)}')">删</button>`}
+      </div>
+    </div>
+  `;
+  return card;
+}
+
+function quickAddSticky(title, project = '', x = null, y = null) {
+  const t = String(title || '').trim();
+  if (!t) return;
+  const id = 'n' + Date.now();
+  const slug = new Date().toISOString().slice(0,10).replace(/-/g,'') + '-quick-' + String(Date.now()).slice(-4);
+  const item = {
+    id, auto: false, project: project || window.BOARD_PROJECT || '',
+    title: t, slug, branch: '', roles: '主笔 → 只读审查',
+    color: 'yellow', blocked: false, col: 'todo', desc: '随手速记便签（点击「接棒」交给 Agent 自动落盘）',
+    files: [], docs: {}, doc_times: {},
+    updated_at: new Date().toISOString().slice(0,16).replace('T',' ')
+  };
+  notes.unshift(item);
+  if (x != null && y != null) (window._canvasPos = window._canvasPos || {})[id] = { x, y };
+  persist();
+  render(new Set([id]));
+  toast('已秒贴黄色便签');
+}
+
+function renderKanban(board, visible, changedIds) {
+  board.className = 'kanban';
+  const kw = document.getElementById('searchInput').value.trim();
+  const multiProj = new Set(notes.map(n => n.project).filter(Boolean)).size > 1;
   for (const col of COLS) {
     const colEl = document.createElement('section');
     colEl.className = 'col';
@@ -500,62 +661,23 @@ function render(changedIds = new Set()) {
     colEl.ondragover = e => { e.preventDefault(); colEl.classList.add('drag-over'); };
     colEl.ondragleave = () => colEl.classList.remove('drag-over');
     colEl.ondrop = e => {
-      e.preventDefault();
-      colEl.classList.remove('drag-over');
+      e.preventDefault(); colEl.classList.remove('drag-over');
       const id = e.dataTransfer.getData('text/plain');
       const n = notes.find(x => x.id === id);
       if (n) {
         n.col = col.id;
         if (n.auto) (window._colOverrides = window._colOverrides || {})[n.id] = col.id;
-        persist();
-        render();
+        persist(); render();
       }
     };
-
     const items = visible.filter(n => n.col === col.id);
     colEl.innerHTML = `<div class="col-head"><span>${col.title}</span><span class="count">${items.length}</span></div>`;
-
     if (!items.length) {
       colEl.innerHTML += `<div class="empty">暂无便签</div>`;
     } else {
       const limit = (col.id === 'done' && !showAllDone && !kw) ? DONE_VISIBLE_DEFAULT : items.length;
       for (const n of items.slice(0, limit)) {
-        const card = document.createElement('article');
-        card.className = `note ${normColor(n.color)}${changedIds.has(n.id) ? ' flash' : ''}`;
-        card.draggable = true;
-        card.ondragstart = e => e.dataTransfer.setData('text/plain', n.id);
-
-        const stageHtml = STAGES.map(st => {
-          const has = (n.files && n.files.includes(st.file)) || (n.docs && n.docs[st.file]);
-          const cls = has ? 'stage-pill done' : 'stage-pill';
-          const click = has ? `onclick="openDrawer('${escapeAttr(n.id)}','${st.file}')"` : '';
-          return `<span class="${cls}" ${click} title="${st.label}">${has ? '✓' : '○'} ${st.short}</span>`;
-        }).join('');
-
-        const taskPath = `.ai-tasks/${n.slug || n.id}/`;
-        const approveBtn = col.id === 'review'
-          ? `<button class="approve" onclick="copyApprove('${escapeAttr(n.id)}')" title="复制验收放行指令">放行</button>` : '';
-        card.innerHTML = `
-          <div class="note-title" onclick="openDrawer('${escapeAttr(n.id)}')">${n.auto ? '⚡ ' : ''}${escapeHtml(n.title)}</div>
-          <div class="meta">
-            ${multiProj && n.project ? `<span class="tag proj">${escapeHtml(n.project)}</span>` : ''}
-            ${n.branch ? `<span class="tag branch">${escapeHtml(n.branch)}</span>` : ''}
-            <span class="tag">${escapeHtml(n.roles)}</span>
-            ${n.updated_at ? `<span class="tag">${escapeHtml(n.updated_at.replace('T',' ').slice(5,16))}</span>` : ''}
-          </div>
-          ${n.desc ? `<div class="note-desc" title="${escapeAttr(n.desc)}">${escapeHtml(n.desc)}</div>` : ''}
-          <div class="stages">${stageHtml}</div>
-          <div class="note-actions">
-            <span style="color:#5b554c;font-family:monospace;">${escapeHtml(taskPath)}</span>
-            <div style="display:flex;gap:4px;">
-              <button onclick="openDrawer('${escapeAttr(n.id)}')">看全文</button>
-              ${approveBtn}
-              <button onclick="copyCmd('${escapeAttr(n.id)}')" title="复制接棒启动指令">接棒</button>
-              ${n.auto ? '' : `<button onclick="openModal('${escapeAttr(n.id)}')">改</button><button onclick="delNote('${escapeAttr(n.id)}')">删</button>`}
-            </div>
-          </div>
-        `;
-        colEl.appendChild(card);
+        colEl.appendChild(buildCard(n, { multiProj, changed: changedIds.has(n.id) }));
       }
       if (col.id === 'done' && items.length > limit) {
         const more = document.createElement('button');
@@ -571,11 +693,224 @@ function render(changedIds = new Set()) {
         colEl.appendChild(less);
       }
     }
+    if (col.id === 'todo') {
+      const qs = document.createElement('div');
+      qs.className = 'quick-sticky';
+      qs.innerHTML = `<input type="text" placeholder="+ 打一句想法按 Enter 秒贴便签..." />`;
+      const inp = qs.querySelector('input');
+      inp.onkeydown = e => {
+        if (e.key === 'Enter' && inp.value.trim()) {
+          quickAddSticky(inp.value, filterProject === 'all' ? '' : filterProject);
+        }
+      };
+      colEl.appendChild(qs);
+    }
     board.appendChild(colEl);
   }
 }
 
-/* Lightweight offline Markdown renderer for drawer */
+function renderSwimlanes(board, visible, changedIds) {
+  board.className = 'swimlane';
+  const projects = [...new Set(visible.map(n => n.project || '默认项目'))];
+  if (!projects.length) {
+    board.innerHTML = `<div class="empty">当前筛选条件下暂无便签</div>`;
+    return;
+  }
+  for (const proj of projects) {
+    const pItems = visible.filter(n => (n.project || '默认项目') === proj);
+    const frame = document.createElement('section');
+    frame.className = 'frame-box';
+    const attn = pItems.filter(n => n.blocked || n.col === 'review').length;
+    frame.innerHTML = `
+      <div class="frame-head">
+        <div class="frame-title">
+          <span class="tag proj" style="font-size:12px;padding:3px 9px;">${escapeHtml(proj)}</span>
+          <span style="font-size:12px;color:#6c665d;">共 ${pItems.length} 项任务${attn ? ` · <strong style="color:#a61e3c;">${attn} 项待介入</strong>` : ''}</span>
+        </div>
+        <button onclick="openModal('', '${escapeAttr(proj)}')">+ 给该项目贴便签</button>
+      </div>`;
+    const grid = document.createElement('div');
+    grid.className = 'frame-grid';
+    for (const col of COLS) {
+      const cBox = document.createElement('div');
+      cBox.className = 'frame-col';
+      cBox.ondragover = e => { e.preventDefault(); cBox.style.outline = '2px dashed #2c5f8a'; };
+      cBox.ondragleave = () => { cBox.style.outline = 'none'; };
+      cBox.ondrop = e => {
+        e.preventDefault(); cBox.style.outline = 'none';
+        const id = e.dataTransfer.getData('text/plain');
+        const n = notes.find(x => x.id === id);
+        if (n) {
+          n.col = col.id;
+          if (n.auto) (window._colOverrides = window._colOverrides || {})[n.id] = col.id;
+          persist(); render();
+        }
+      };
+      const items = pItems.filter(n => n.col === col.id);
+      cBox.innerHTML = `<div class="frame-col-head"><span>${col.title}</span><span>${items.length}</span></div>`;
+      if (!items.length) {
+        cBox.innerHTML += `<div style="font-size:11px;color:#9b9387;text-align:center;padding:12px 0;">空</div>`;
+      } else {
+        for (const n of items) cBox.appendChild(buildCard(n, { multiProj: false, changed: changedIds.has(n.id) }));
+      }
+      grid.appendChild(cBox);
+    }
+    frame.appendChild(grid);
+    board.appendChild(frame);
+  }
+}
+
+function defaultCanvasPos(visible) {
+  const pos = window._canvasPos || {};
+  const groups = [...new Set(visible.map(n => n.project || '默认项目'))];
+  let rowIdx = 0;
+  for (const g of groups) {
+    const list = visible.filter(n => (n.project || '默认项目') === g);
+    list.forEach((n, i) => {
+      if (!pos[n.id]) {
+        pos[n.id] = { x: 40 + (i % 4) * 330, y: 78 + rowIdx * 285 + Math.floor(i / 4) * 265 };
+      }
+    });
+    rowIdx += Math.max(1, Math.ceil(list.length / 4));
+  }
+  window._canvasPos = pos;
+  return pos;
+}
+
+function autoLayoutCanvas() {
+  window._canvasPos = {};
+  persist();
+  render();
+  toast('已按项目自动整齐排版');
+}
+
+function renderCanvas(board, visible, changedIds) {
+  board.className = 'canvas-wrap';
+  const pos = defaultCanvasPos(visible);
+  const edges = window._canvasEdges || [];
+  const multiProj = new Set(notes.map(n => n.project).filter(Boolean)).size > 1;
+
+  board.innerHTML = `
+    <div class="canvas-controls">
+      <button id="linkModeBtn" class="${linkMode ? 'link-active' : ''}" onclick="toggleLinkMode()">${linkMode ? '🔗 点两张卡片连线中…' : '🔗 拉依赖箭头'}</button>
+      <button onclick="zoomCanvas(-0.1)">－</button>
+      <span style="font-size:12px;font-family:monospace;min-width:40px;text-align:center;">${Math.round(canvasZoom * 100)}%</span>
+      <button onclick="zoomCanvas(0.1)">＋</button>
+      <button onclick="autoLayoutCanvas()">自动排版</button>
+      <span class="canvas-hint">拖动卡片排布 · 双击空白秒贴便签 · 点虚线箭头可删</span>
+    </div>
+    <div class="canvas-viewport" id="canvasVp">
+      <div class="canvas-stage" id="canvasStage" style="transform:scale(${canvasZoom});">
+        <svg class="canvas-svg" id="canvasSvg">
+          <defs>
+            <marker id="arrowHead" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+              <polygon points="0 0, 9 3.5, 0 7" fill="#2c5f8a"></polygon>
+            </marker>
+          </defs>
+        </svg>
+      </div>
+    </div>`;
+
+  const vp = document.getElementById('canvasVp');
+  const stage = document.getElementById('canvasStage');
+  const svg = document.getElementById('canvasSvg');
+
+  vp.ondblclick = e => {
+    if (e.target !== stage && e.target !== vp) return;
+    const rect = stage.getBoundingClientRect();
+    const x = Math.max(20, Math.round((e.clientX - rect.left) / canvasZoom - 140));
+    const y = Math.max(60, Math.round((e.clientY - rect.top) / canvasZoom - 40));
+    const title = prompt('在白板此处秒贴一张便签（输入任务标题）：');
+    if (title && title.trim()) quickAddSticky(title, '', x, y);
+  };
+
+  function drawEdges() {
+    svg.querySelectorAll('.canvas-edge').forEach(el => el.remove());
+    const visIds = new Set(visible.map(n => n.id));
+    edges.forEach((ed, idx) => {
+      if (!visIds.has(ed.from) || !visIds.has(ed.to)) return;
+      const a = pos[ed.from], b = pos[ed.to];
+      if (!a || !b) return;
+      const x1 = a.x + 285, y1 = a.y + 72;
+      const x2 = b.x, y2 = b.y + 72;
+      const dx = Math.max(60, Math.abs(x2 - x1) * 0.45);
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('class', 'canvas-edge');
+      path.setAttribute('marker-end', 'url(#arrowHead)');
+      path.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+      path.onclick = () => {
+        window._canvasEdges.splice(idx, 1);
+        persist(); drawEdges(); toast('已删除依赖连线');
+      };
+      svg.appendChild(path);
+    });
+  }
+
+  for (const n of visible) {
+    const wrap = document.createElement('div');
+    wrap.className = `canvas-node${linkSourceId === n.id ? ' linking-src' : ''}`;
+    wrap.style.left = pos[n.id].x + 'px';
+    wrap.style.top = pos[n.id].y + 'px';
+    const card = buildCard(n, { multiProj, changed: changedIds.has(n.id), canvas: true });
+    wrap.appendChild(card);
+
+    wrap.onmousedown = e => {
+      if (e.target.closest('button') || e.target.closest('.stage-pill') || e.target.closest('.note-title')) return;
+      if (linkMode) {
+        e.preventDefault();
+        if (!linkSourceId) {
+          linkSourceId = n.id; render(); toast('已选起点，再点目标卡片完成连线');
+        } else if (linkSourceId !== n.id) {
+          window._canvasEdges = window._canvasEdges || [];
+          window._canvasEdges.push({ from: linkSourceId, to: n.id });
+          linkSourceId = null; linkMode = false; persist(); render(); toast('已创建依赖箭头');
+        }
+        return;
+      }
+      e.preventDefault();
+      const startX = e.clientX, startY = e.clientY;
+      const origX = pos[n.id].x, origY = pos[n.id].y;
+      wrap.style.zIndex = 12;
+      const onMove = ev => {
+        pos[n.id].x = Math.max(10, Math.round(origX + (ev.clientX - startX) / canvasZoom));
+        pos[n.id].y = Math.max(55, Math.round(origY + (ev.clientY - startY) / canvasZoom));
+        wrap.style.left = pos[n.id].x + 'px';
+        wrap.style.top = pos[n.id].y + 'px';
+        drawEdges();
+      };
+      const onUp = () => {
+        wrap.style.zIndex = 5;
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        persist();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    };
+    stage.appendChild(wrap);
+  }
+  drawEdges();
+}
+
+function toggleLinkMode() {
+  linkMode = !linkMode; linkSourceId = null; render();
+}
+function zoomCanvas(delta) {
+  canvasZoom = Math.min(1.4, Math.max(0.55, Math.round((canvasZoom + delta) * 10) / 10));
+  render();
+}
+
+function render(changedIds = new Set()) {
+  renderProjectBar();
+  const visible = getFilteredNotes();
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  if (viewMode === 'swimlane') renderSwimlanes(board, visible, changedIds);
+  else if (viewMode === 'canvas') renderCanvas(board, visible, changedIds);
+  else renderKanban(board, visible, changedIds);
+}
+
+/* Lightweight offline Markdown renderer */
 function renderMarkdown(md) {
   if (!md) return '<p style="color:#6c665d;">该阶段文档尚未落盘。</p>';
   let src = escapeHtml(md).replace(/\r\n/g, '\n');
@@ -589,12 +924,9 @@ function renderMarkdown(md) {
   for (const line of lines) {
     if (/^@@BLOCK\d+@@$/.test(line.trim())) {
       if (inUl) { html += '</ul>'; inUl = false; }
-      html += line.trim();
-      continue;
+      html += line.trim(); continue;
     }
-    let s = line
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    let s = line.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     if (/^###\s+/.test(s)) { if (inUl) { html += '</ul>'; inUl = false; } html += `<h3>${s.replace(/^###\s+/, '')}</h3>`; }
     else if (/^##\s+/.test(s)) { if (inUl) { html += '</ul>'; inUl = false; } html += `<h2>${s.replace(/^##\s+/, '')}</h2>`; }
     else if (/^#\s+/.test(s)) { if (inUl) { html += '</ul>'; inUl = false; } html += `<h1>${s.replace(/^#\s+/, '')}</h1>`; }
@@ -605,6 +937,13 @@ function renderMarkdown(md) {
   }
   if (inUl) html += '</ul>';
   return html.replace(/@@BLOCK(\d+)@@/g, (_, i) => blocks[Number(i)]);
+}
+
+function formatSpan(times) {
+  const vals = Object.values(times || {}).map(s => Date.parse(String(s).replace(' ', 'T'))).filter(Number.isFinite);
+  if (vals.length < 2) return '';
+  const mins = Math.max(0, Math.round((Math.max(...vals) - Math.min(...vals)) / 60000));
+  return mins >= 60 ? `总跨度 ${Math.floor(mins/60)}h ${mins%60}m` : `总跨度 ${mins}m`;
 }
 
 function openDrawer(id, preferredFile = null) {
@@ -621,6 +960,18 @@ function openDrawer(id, preferredFile = null) {
   document.getElementById('dPath').textContent = `.ai-tasks/${n.slug || n.id}/`;
   document.getElementById('dCopyRelay').onclick = () => copyCmd(id);
   document.getElementById('dCopyApprove').onclick = () => copyApprove(id);
+
+  // Mira-style 4-stage timestamp audit timeline
+  const tl = document.getElementById('dTimeline');
+  const nodes = STAGES.map(st => {
+    const t = (n.doc_times || {})[st.file];
+    const has = Boolean((n.docs || {})[st.file]);
+    const shortT = t ? String(t).slice(11, 16) : '--:--';
+    const click = has ? `onclick="switchDrawerTab('${st.file}')"` : '';
+    return `<span class="tl-node${has ? ' hit' : ''}" ${click}>${has ? '●' : '○'} ${st.short} ${shortT}</span>`;
+  }).join('<span class="tl-arrow">→</span>');
+  const spanText = formatSpan(n.doc_times);
+  tl.innerHTML = nodes + (spanText ? `<span class="tl-dur">⏱ ${spanText}</span>` : '');
 
   const avail = STAGES.filter(st => n.docs && n.docs[st.file]);
   activeDrawerTab = preferredFile || (avail.length ? avail[avail.length - 1].file : 'summary');
@@ -646,29 +997,28 @@ function drawDrawerTab(n) {
     body.innerHTML = renderMarkdown((n.docs || {})[activeDrawerTab] || '');
   }
 }
-
 function switchDrawerTab(file) {
   const n = notes.find(x => x.id === activeDrawerId);
   if (!n) return;
   activeDrawerTab = file;
   drawDrawerTab(n);
 }
-
 function closeDrawer() {
   activeDrawerId = null;
   document.getElementById('drawerMask').classList.remove('open');
   document.getElementById('drawer').classList.remove('open');
 }
 
-function openModal(id = '') {
+function openModal(id = '', defaultProject = '') {
   const modal = document.getElementById('noteModal');
   const n = notes.find(x => x.id === id);
+  window._modalProject = defaultProject || (n ? n.project : (window.BOARD_PROJECT || ''));
   document.getElementById('modalTitle').textContent = n ? '编辑便签' : '新建便签';
   document.getElementById('fId').value = n ? n.id : '';
   document.getElementById('fTitle').value = n ? n.title : '';
   document.getElementById('fSlug').value = n ? n.slug : new Date().toISOString().slice(0,10).replace(/-/g,'') + '-';
   document.getElementById('fBranch').value = n ? n.branch : '';
-  document.getElementById('fRoles').value = n ? n.roles : 'Antigravity → Codex(只读)';
+  document.getElementById('fRoles').value = n ? n.roles : '主笔 → 只读审查';
   document.getElementById('fColor').value = n ? normColor(n.color) : 'yellow';
   document.getElementById('fCol').value = n ? n.col : 'todo';
   document.getElementById('fDesc').value = n ? n.desc : '';
@@ -678,16 +1028,17 @@ function openModal(id = '') {
 function saveNote(e) {
   e.preventDefault();
   const id = document.getElementById('fId').value || ('n' + Date.now());
+  const color = document.getElementById('fColor').value;
   const data = {
-    id, auto: false, project: window.BOARD_PROJECT || '',
+    id, auto: false, project: window._modalProject || window.BOARD_PROJECT || '',
     title: document.getElementById('fTitle').value.trim(),
     slug: document.getElementById('fSlug').value.trim() || id,
     branch: document.getElementById('fBranch').value.trim(),
     roles: document.getElementById('fRoles').value,
-    color: document.getElementById('fColor').value,
+    color, blocked: color === 'pink',
     col: document.getElementById('fCol').value,
     desc: document.getElementById('fDesc').value.trim(),
-    files: [], docs: {},
+    files: [], docs: {}, doc_times: {},
     updated_at: new Date().toISOString().slice(0,16).replace('T',' ')
   };
   const idx = notes.findIndex(x => x.id === id);
@@ -709,49 +1060,46 @@ function copyCmd(id) {
   const cmd = `按 dual-agent-workbench 工作流接棒任务「${n.title}」：先读 .ai-tasks/${n.slug}/ 下已有文件（01_context/02_plan/03_review/04_delivery），基线 ${n.branch || '当前分支'}，角色 ${n.roles}。每阶段用中文更新 meta.json 并同步 board_data.js。`;
   navigator.clipboard.writeText(cmd).then(() => toast('已复制 AI 接棒指令'));
 }
-
 function copyApprove(id) {
   const n = notes.find(x => x.id === id);
   if (!n) return;
   const cmd = `任务「${n.title}」（.ai-tasks/${n.slug}/，基线 ${n.branch || '当前分支'}）我已复核通过：请按确认流程推送/收尾，将 meta.json 标为 done（绿色）并执行 sync_board.py 归档。`;
   navigator.clipboard.writeText(cmd).then(() => toast('已复制放行/归档指令'));
 }
-
 function exportJSON() {
-  const blob = new Blob([JSON.stringify(notes, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ notes, canvasPos: window._canvasPos, canvasEdges: window._canvasEdges }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'tasks.json';
-  a.click();
+  a.href = URL.createObjectURL(blob); a.download = 'tasks.json'; a.click();
 }
-
 function importJSON(e) {
-  const f = e.target.files[0];
-  if (!f) return;
+  const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
   r.onload = () => {
     try {
-      const arr = JSON.parse(r.result);
-      if (Array.isArray(arr)) { notes = arr; persist(); render(); toast('已导入便签'); }
+      const parsed = JSON.parse(r.result);
+      if (Array.isArray(parsed)) notes = parsed;
+      else if (parsed && Array.isArray(parsed.notes)) {
+        notes = parsed.notes;
+        if (parsed.canvasPos) window._canvasPos = parsed.canvasPos;
+        if (parsed.canvasEdges) window._canvasEdges = parsed.canvasEdges;
+      }
+      persist(); render(); toast('已导入便签与白板布局');
     } catch { toast('JSON 格式无效'); }
   };
   r.readAsText(f);
 }
 
-/* Serverless 5s hot-reload via dynamic <script> tag */
 function toggleAutoSync() {
   autoSyncOn = !autoSyncOn;
   const btn = document.getElementById('autoBtn');
-  btn.textContent = autoSyncOn ? '🔄 自动同步 5s' : '⏸ 自动同步关';
+  btn.textContent = autoSyncOn ? '🔄 5s热更' : '⏸ 热更关';
   btn.classList.toggle('toggle-on', autoSyncOn);
 }
-
 function snapshotSigs() {
   const map = {};
   for (const n of notes) map[n.id] = `${n.col}|${n.updated_at}|${n.desc}|${(n.files||[]).join(',')}`;
   return map;
 }
-
 function pollData() {
   if (!autoSyncOn) return;
   const s = document.createElement('script');
@@ -764,8 +1112,7 @@ function pollData() {
     loadState();
     const curr = snapshotSigs();
     const changed = new Set(Object.keys(curr).filter(k => prev[k] && prev[k] !== curr[k]));
-    lastSyncStamp = stamp;
-    knownSignatures = curr;
+    lastSyncStamp = stamp; knownSignatures = curr;
     if (!document.getElementById('noteModal').open) {
       render(changed);
       if (activeDrawerId) {
@@ -789,7 +1136,7 @@ document.querySelectorAll('.cdot').forEach(btn => {
 });
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
-  if (e.key === 'Escape') { closeDrawer(); if (document.getElementById('noteModal').open) document.getElementById('noteModal').close(); }
+  if (e.key === 'Escape') { closeDrawer(); linkMode = false; linkSourceId = null; if (document.getElementById('noteModal').open) document.getElementById('noteModal').close(); render(); }
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.key === '/') { e.preventDefault(); document.getElementById('searchInput').focus(); }
   if (e.key.toLowerCase() === 'n') { e.preventDefault(); openModal(); }
@@ -798,7 +1145,14 @@ document.addEventListener('keydown', e => {
 loadState();
 lastSyncStamp = String(window.BOARD_SYNCED_AT || '');
 knownSignatures = snapshotSigs();
-render();
+// Support optional URL hash e.g. #view=swimlane | #view=canvas | #open=0
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+if (hashParams.get('view')) setView(hashParams.get('view'));
+else render();
+if (hashParams.has('open') && notes.length) {
+  const idx = Number(hashParams.get('open')) || 0;
+  if (notes[idx]) openDrawer(notes[idx].id);
+}
 setInterval(pollData, 5000);
 </script>
 </body>
@@ -852,12 +1206,14 @@ def collect_notes(root: Path, project: str = ""):
             "green" if col == "done" else ("blue" if col == "discuss" else "yellow")
         )
         docs = {}
+        doc_times = {}
         files = []
         for fname in DOC_FILES:
             fp = d / fname
             if fp.exists():
                 files.append(fname)
                 docs[fname] = read_doc(fp)
+                doc_times[fname] = datetime.fromtimestamp(fp.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
         summary = meta.get("summary") or first_non_heading(d / "04_delivery.md") or first_non_heading(d / "01_context.md")
         mtime = datetime.fromtimestamp(d.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
         note_id = f"auto:{project}:{d.name}" if project else f"auto:{d.name}"
@@ -869,12 +1225,14 @@ def collect_notes(root: Path, project: str = ""):
             "title": meta.get("title") or d.name,
             "col": col,
             "color": color,
+            "blocked": bool(meta.get("blocked", False)),
             "branch": meta.get("branch", ""),
             "roles": meta.get("roles", "主笔 → 只读审查"),
             "desc": summary,
             "summary": summary,
             "files": files,
             "docs": docs,
+            "doc_times": doc_times,
             "updated_at": meta.get("updated_at") or mtime,
         })
     return notes
