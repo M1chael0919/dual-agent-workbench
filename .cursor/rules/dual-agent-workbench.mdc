@@ -9,6 +9,6 @@ Key invariants:
 - 1 task = 1 baseline branch = 1 writer + 1 read-only reviewer; share state via `.ai-tasks/<slug>/` (zero copy-paste).
 - Enforce `MaxFiles <= 3` per micro-step, prefer native SDK/hardware APIs (`nm -D`/headers) over custom wrappers, and verify runtime targets after deploy.
 - Never put `codex` in branch names; never push without explicit confirmation.
-- **Start-first board registration**: before inspecting/editing on any non-Q&A task, first create `.ai-tasks/<slug>/meta.json` (`col: "discuss"`, `running: true`, `progress: "正在..."`) and run `sync_board.py`; update `progress` at each phase and set `running: false` at `review`/`done`.
+- **Start-first & single-tip chain**: before inspecting/editing on any non-Q&A task, first create `.ai-tasks/<slug>/meta.json` (`col: "discuss"`, `running: true`, `progress: "正在..."`) and run `sync_board.py`; when starting a follow-up task on an existing chain, set `depends_on` and archive the superseded predecessor to `col: "done"`, `color: "green"`, `running: false` so at most one tip card stays `running`/`review`.
 - Write `.ai-tasks/<slug>/01_context.md..04_delivery.md` in Chinese, and write `meta.json` `title`/`summary` as concise plain-Chinese outcomes (`结论：` / `成果：` / `状态或卡点：`, no English, hashes, version numbers, or file paths on the card face; put technical details in `01~04` docs).
 - Skip `.ai-tasks/` creation for pure Q&A or read-only lookups.

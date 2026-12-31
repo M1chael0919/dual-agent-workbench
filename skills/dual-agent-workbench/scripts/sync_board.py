@@ -353,16 +353,31 @@ BOARD_HTML = r"""<!DOCTYPE html>
   .edge-legend i.solid { border-top: 2.3px solid var(--edge-color); }
   .edge-legend i.dashed { border-top: 2.1px dashed var(--edge-parallel); }
   .canvas-node {
-    position: absolute; width: 285px; z-index: 5; cursor: grab; user-select: none;
+    position: absolute; width: 305px; z-index: 5; cursor: grab; user-select: none;
   }
+  .canvas-node.is-compact { width: 208px; }
+  .canvas-node.is-live-node { z-index: 8; }
   .canvas-node.linking-src { outline: 3px solid #eab308; border-radius: 11px; }
 
   /* Sticky Note Card */
   .note {
     border-radius: 10px; padding: 11px 13px; box-shadow: var(--shadow);
-    cursor: grab; position: relative; transition: transform 0.12s ease, box-shadow 0.12s ease;
+    cursor: grab; position: relative; transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s ease;
     border: 1px solid var(--note-border);
   }
+  .note.compact-done {
+    padding: 8px 10px; opacity: 0.84; box-shadow: 0 3px 9px rgba(36, 34, 31, 0.08);
+  }
+  .note.compact-done:hover { opacity: 1; }
+  .note.compact-done .note-head { margin-bottom: 4px; gap: 4px; }
+  .note.compact-done .note-title { font-size: 12.4px; line-height: 1.3; }
+  .note.compact-done .note-desc {
+    font-size: 11.2px; line-height: 1.4; margin-bottom: 5px; -webkit-line-clamp: 2; color: var(--muted);
+  }
+  .note.compact-done .note-actions { padding-top: 4px; border-top-style: dotted; }
+  .note.compact-done .tag.proj { font-size: 9.8px; padding: 1px 5px; }
+  .note.compact-done .note-time { font-size: 10px; }
+  .mini-done-mark { font-size: 11px; flex-shrink: 0; opacity: 0.88; }
   .note:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
   .note.is-running { box-shadow: 0 0 0 2.5px var(--run-ring), var(--shadow); }
   .note.is-running:hover { box-shadow: 0 0 0 2.5px var(--run-ring), var(--shadow-hover); }
@@ -762,12 +777,13 @@ const STAGES = [
 const NS = location.pathname;
 const STORAGE_KEY      = 'dual_agent_sticky_board_v3::' + NS;
 const COL_OVERRIDE_KEY = 'dual_agent_sticky_cols_v3::' + NS;
-const CANVAS_POS_KEY   = 'dual_agent_canvas_pos_v4::' + NS;
+const CANVAS_POS_KEY   = 'dual_agent_canvas_pos_v5::' + NS;
 const CANVAS_EDGE_KEY  = 'dual_agent_canvas_edges_v4::' + NS;
 const CANVAS_HIDE_KEY  = 'dual_agent_canvas_hide_v4::' + NS;
 const VIEW_MODE_KEY    = 'dual_agent_view_mode_v3::' + NS;
 const THEME_KEY        = 'dual_agent_theme_v3::' + NS;
 const AUTOSYNC_KEY     = 'dual_agent_autosync_v3::' + NS;
+const COMPACT_DONE_KEY = 'dual_agent_compact_done_v1::' + NS;
 const DONE_VISIBLE_DEFAULT = 3;
 
 const VIEW_LABELS  = { canvas: '🧩 自由白板', kanban: '📋 4列看板', swimlane: '🗂 泳道画框' };
@@ -775,6 +791,7 @@ const THEME_LABELS = { warm: '暖色便签', clean: '极简白板', dark: '深�
 
 let viewMode = readJson(VIEW_MODE_KEY, 'canvas');
 let themeMode = readJson(THEME_KEY, 'warm');
+let compactDone = readJson(COMPACT_DONE_KEY, true);
 let filterColor = 'all';
 let filterProject = 'all';
 let filterRunningOnly = false;
@@ -980,8 +997,9 @@ function formatSummaryHtml(text) {
 function buildCard(n, opts = {}) {
   const { multiProj = false, changed = false, compact = false, canvas = false } = opts;
   const isLive = Boolean(n.running && n.col !== 'done');
+  const isCompactDone = Boolean(canvas && compactDone && n.col === 'done' && !n.blocked);
   const card = document.createElement('article');
-  card.className = `note ${normColor(n.color)}${isLive ? ' is-running' : ''}${changed ? ' flash' : ''}`;
+  card.className = `note ${normColor(n.color)}${isLive ? ' is-running' : ''}${isCompactDone ? ' compact-done' : ''}${changed ? ' flash' : ''}`;
   if (!canvas) {
     card.draggable = true;
     card.ondragstart = e => e.dataTransfer.setData('text/plain', n.id);
@@ -994,6 +1012,8 @@ function buildCard(n, opts = {}) {
     badgeHtml = `<span class="live-pill"><i class="live-dot"></i>干活中</span>`;
   } else if (n.col === 'review') {
     badgeHtml = `<span class="intervene-pill review">👀 待复核</span>`;
+  } else if (isCompactDone) {
+    badgeHtml = `<span class="mini-done-mark" title="已完成归档（双击看细节）">✅</span>`;
   } else if (canvas) {
     const colLabel = { todo: '📝 待办', discuss: '💬 推进中', done: '✅ 已完成' }[n.col] || '📝 待办';
     badgeHtml = `<span class="status-pill${n.col === 'done' ? ' done' : ''}">${colLabel}</span>`;
@@ -1014,6 +1034,24 @@ function buildCard(n, opts = {}) {
     e.stopPropagation();
     openDrawer(n.id);
   };
+  if (isCompactDone) {
+    const oneLine = String(n.desc || '').replace(/\n+/g, ' ');
+    card.innerHTML = `
+      <div class="note-head">
+        <div class="note-title">${escapeHtml(n.title)}</div>
+        ${badgeHtml}
+      </div>
+      ${oneLine ? `<div class="note-desc" title="按住拖动，双击查看完整详情">${formatSummaryHtml(oneLine)}</div>` : ''}
+      <div class="note-actions">
+        <div class="note-meta-foot">
+          ${multiProj && n.project ? `<span class="tag proj">${escapeHtml(n.project)}</span>` : ''}
+          ${shortTime ? `<span class="note-time">${escapeHtml(shortTime)}</span>` : ''}
+        </div>
+        <span class="note-time" style="opacity:0.75;">双击看细节</span>
+      </div>
+    `;
+    return card;
+  }
   card.innerHTML = `
     <div class="note-head">
       <div class="note-title">${escapeHtml(n.title)}</div>
@@ -1215,24 +1253,69 @@ function getAllEdges(visible) {
   return out;
 }
 
+function isCardCompact(n) {
+  return Boolean(compactDone && n.col === 'done' && !n.blocked);
+}
+
+function toggleCompactDone() {
+  compactDone = !compactDone;
+  localStorage.setItem(COMPACT_DONE_KEY, JSON.stringify(compactDone));
+  window._canvasPos = {};
+  persist();
+  render();
+  toast(compactDone ? '已完成任务已缩小，聚焦正在做的任务' : '已展开全部已完成便签');
+}
+
 function computeGraphLayout(visible) {
   const pos = window._canvasPos || {};
   const allEdges = getAllEdges(visible);
-  const groups = [...new Set(visible.map(n => n.project || '默认项目'))];
-  const COL_W = 345, ROW_H = 278;
-  let baseY = 30;
+  const byId = new Map(visible.map(n => [n.id, n]));
 
-  for (const g of groups) {
-    const list = visible.filter(n => (n.project || '默认项目') === g);
-    const idSet = new Set(list.map(n => n.id));
+  // Group into undirected connected components across projects so active chains rise to the top!
+  const adj = new Map(visible.map(n => [n.id, new Set()]));
+  for (const e of allEdges) {
+    if (adj.has(e.from) && adj.has(e.to)) {
+      adj.get(e.from).add(e.to);
+      adj.get(e.to).add(e.from);
+    }
+  }
+  const visited = new Set();
+  const components = [];
+  for (const n of visible) {
+    if (visited.has(n.id)) continue;
+    const comp = [];
+    const q = [n.id];
+    visited.add(n.id);
+    while (q.length) {
+      const cur = q.shift();
+      comp.push(byId.get(cur));
+      for (const nb of (adj.get(cur) || [])) {
+        if (!visited.has(nb)) { visited.add(nb); q.push(nb); }
+      }
+    }
+    const hasRunning = comp.some(x => x.running && x.col !== 'done');
+    const hasActive = comp.some(x => x.col !== 'done' || x.blocked);
+    const latest = comp.map(x => String(x.updated_at || '')).sort().pop() || '';
+    components.push({ comp, hasRunning, hasActive, latest });
+  }
+
+  // Sort: live running chains FIRST -> review/todo chains -> archived historical chains (newest first)
+  components.sort((a, b) => {
+    if (a.hasRunning !== b.hasRunning) return a.hasRunning ? -1 : 1;
+    if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
+    return b.latest.localeCompare(a.latest);
+  });
+
+  let baseY = 26;
+  for (const { comp } of components) {
+    const idSet = new Set(comp.map(n => n.id));
     const nextEdges = allEdges.filter(e => e.type === 'next' && idSet.has(e.from) && idSet.has(e.to));
 
-    // Topological layer depth (left -> right)
     const layer = {};
     const parents = {};
-    for (const n of list) { layer[n.id] = 0; parents[n.id] = []; }
+    for (const n of comp) { layer[n.id] = 0; parents[n.id] = []; }
     for (const e of nextEdges) parents[e.to].push(e.from);
-    for (let iter = 0; iter < list.length; iter++) {
+    for (let iter = 0; iter < comp.length; iter++) {
       let changed = false;
       for (const e of nextEdges) {
         if (layer[e.from] + 1 > layer[e.to]) {
@@ -1243,23 +1326,12 @@ function computeGraphLayout(visible) {
       if (!changed) break;
     }
 
-    const hasGraph = nextEdges.length > 0;
-    if (!hasGraph) {
-      list.forEach((n, i) => {
-        if (!pos[n.id]) {
-          pos[n.id] = { x: 40 + (i % 4) * COL_W, y: baseY + Math.floor(i / 4) * ROW_H };
-        }
-      });
-      baseY += Math.max(1, Math.ceil(list.length / 4)) * ROW_H + 30;
-      continue;
-    }
-
-    const maxLayer = Math.max(0, ...list.map(n => layer[n.id]));
+    const maxLayer = Math.max(0, ...comp.map(n => layer[n.id]));
+    const cols = [];
     const rowIndex = {};
     let maxRows = 1;
     for (let lv = 0; lv <= maxLayer; lv++) {
-      const colNodes = list.filter(n => layer[n.id] === lv);
-      // Order nodes by average parent row to minimize edge crossings
+      const colNodes = comp.filter(n => layer[n.id] === lv);
       colNodes.sort((a, b) => {
         const pa = parents[a.id].map(id => rowIndex[id]).filter(Number.isFinite);
         const pb = parents[b.id].map(id => rowIndex[id]).filter(Number.isFinite);
@@ -1268,15 +1340,33 @@ function computeGraphLayout(visible) {
         if (ba !== bb) return ba - bb;
         return String(a.updated_at || '').localeCompare(String(b.updated_at || ''));
       });
-      colNodes.forEach((n, r) => {
-        rowIndex[n.id] = r;
-        if (!pos[n.id]) {
-          pos[n.id] = { x: 44 + lv * COL_W, y: baseY + r * ROW_H };
-        }
-      });
+      colNodes.forEach((n, r) => { rowIndex[n.id] = r; });
+      cols.push(colNodes);
       if (colNodes.length > maxRows) maxRows = colNodes.length;
     }
-    baseY += maxRows * ROW_H + 46;
+
+    // Dynamic per-column width & per-row height (compact done cards take much less room!)
+    const colX = [];
+    let curX = 36;
+    for (let lv = 0; lv <= maxLayer; lv++) {
+      colX.push(curX);
+      const anyFull = cols[lv].some(n => !isCardCompact(n));
+      curX += anyFull ? 360 : 254;
+    }
+    const rowY = [];
+    let curY = baseY;
+    for (let r = 0; r < maxRows; r++) {
+      rowY.push(curY);
+      const anyFull = cols.some(c => c[r] && !isCardCompact(c[r]));
+      curY += anyFull ? 275 : 146;
+    }
+
+    for (let lv = 0; lv <= maxLayer; lv++) {
+      cols[lv].forEach((n, r) => {
+        if (!pos[n.id]) pos[n.id] = { x: colX[lv], y: rowY[r] };
+      });
+    }
+    baseY = curY + 34;
   }
   window._canvasPos = pos;
   return pos;
@@ -1332,7 +1422,8 @@ function renderCanvas(board, visible, changedIds) {
       <span style="font-size:12px;font-family:monospace;min-width:40px;text-align:center;">${Math.round(canvasZoom * 100)}%</span>
       <button onclick="zoomCanvas(0.1)">＋</button>
       <button onclick="fitCanvasToView()" title="缩放以一屏看完整个关系图">适配全图</button>
-      <button onclick="autoLayoutCanvas()" title="按前后关系从左到右自动排成图">🗺 按关系成图</button>
+      <button onclick="autoLayoutCanvas()" title="按前后关系从左到右自动排成图，正在干的置顶">🗺 按关系成图</button>
+      <button class="${compactDone ? 'link-active' : ''}" onclick="toggleCompactDone()" title="已完成任务缩小为精简卡，突出正在进行中的任务">${compactDone ? '📦 已完成精简' : '📖 展开已完成'}</button>
       <span class="edge-legend"><span><i class="solid"></i>前后演进</span><span><i class="dashed"></i>并列关联</span></span>
       <span class="canvas-hint">按住卡片拖动 · 双击看详情 · 点连线可删</span>
     </div>
@@ -1446,7 +1537,8 @@ function renderCanvas(board, visible, changedIds) {
 
   for (const n of visible) {
     const wrap = document.createElement('div');
-    wrap.className = `canvas-node${linkSourceId === n.id ? ' linking-src' : ''}`;
+    const isLive = Boolean(n.running && n.col !== 'done');
+    wrap.className = `canvas-node${isCardCompact(n) ? ' is-compact' : ''}${isLive ? ' is-live-node' : ''}${linkSourceId === n.id ? ' linking-src' : ''}`;
     wrap.style.left = pos[n.id].x + 'px';
     wrap.style.top = pos[n.id].y + 'px';
     const card = buildCard(n, { multiProj, changed: changedIds.has(n.id), canvas: true });
