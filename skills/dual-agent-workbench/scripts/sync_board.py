@@ -322,12 +322,28 @@ BOARD_HTML = r"""<!DOCTYPE html>
   }
   .canvas-hint { font-size: 11.5px; color: var(--muted); margin-left: 4px; }
   .canvas-viewport {
-    width: 100%; flex: 1; min-height: 0; overflow: auto; cursor: grab;
+    width: 100%; flex: 1; min-height: 0; overflow: auto; cursor: default;
     background-color: var(--canvas-bg);
     background-image: radial-gradient(var(--canvas-dot) 1.2px, transparent 1.2px);
     background-size: 22px 22px;
   }
+  .canvas-viewport.space-pan { cursor: grab; }
   .canvas-viewport.panning { cursor: grabbing; user-select: none; }
+  .select-box {
+    position: absolute; z-index: 30; pointer-events: none; display: none;
+    border: 1.5px solid var(--accent); background: rgba(44, 95, 138, 0.14);
+    border-radius: 4px; box-shadow: 0 0 0 1px rgba(255,255,255,0.35) inset;
+  }
+  body[data-theme="dark"] .select-box { background: rgba(91, 164, 245, 0.18); }
+  .canvas-node.selected .note {
+    box-shadow: 0 0 0 2.5px var(--accent), 0 0 0 5px var(--accent-soft), var(--shadow-hover);
+  }
+  .sel-pill {
+    font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    display: none; align-items: center; gap: 5px;
+  }
+  .sel-pill.show { display: inline-flex; }
   .canvas-stage {
     position: relative; width: 2200px; height: 1350px; transform-origin: 0 0;
   }
@@ -800,6 +816,8 @@ let autoSyncOn = readJson(AUTOSYNC_KEY, true);
 let canvasZoom = 1.0;
 let linkMode = ''; // '' | 'next' | 'parallel'
 let linkSourceId = null;
+let selectedIds = new Set();
+let spacePanDown = false;
 let lastSyncStamp = '';
 let knownSignatures = {};
 let notes = [];
@@ -1424,11 +1442,13 @@ function renderCanvas(board, visible, changedIds) {
       <button onclick="fitCanvasToView()" title="缩放以一屏看完整个关系图">适配全图</button>
       <button onclick="autoLayoutCanvas()" title="按前后关系从左到右自动排成图，正在干的置顶">🗺 按关系成图</button>
       <button class="${compactDone ? 'link-active' : ''}" onclick="toggleCompactDone()" title="已完成任务缩小为精简卡，突出正在进行中的任务">${compactDone ? '📦 已完成精简' : '📖 展开已完成'}</button>
+      <span id="selPill" class="sel-pill"></span>
       <span class="edge-legend"><span><i class="solid"></i>前后演进</span><span><i class="dashed"></i>并列关联</span></span>
-      <span class="canvas-hint">按住卡片拖动 · 双击看详情 · 点连线可删</span>
+      <span class="canvas-hint">空白拖框多选 · 拖选中卡一起移 · 右键/空格拖画布 · 双击看详情</span>
     </div>
-    <div class="canvas-viewport" id="canvasVp">
+    <div class="canvas-viewport${spacePanDown ? ' space-pan' : ''}" id="canvasVp">
       <div class="canvas-stage" id="canvasStage" style="width:${maxX}px;height:${maxY}px;transform:scale(${canvasZoom});">
+        <div class="select-box" id="selectBox"></div>
         <svg class="canvas-svg" id="canvasSvg" width="${maxX}" height="${maxY}">
           <defs>
             <marker id="arrowHead" markerWidth="10" markerHeight="8" refX="8.5" refY="4" orient="auto">
@@ -1445,26 +1465,109 @@ function renderCanvas(board, visible, changedIds) {
   const vp = document.getElementById('canvasVp');
   const stage = document.getElementById('canvasStage');
   const svg = document.getElementById('canvasSvg');
+  const selBox = document.getElementById('selectBox');
+  const selPill = document.getElementById('selPill');
   const nodeEls = {};
+  let suppressCtxMenu = false;
+
+  const visIdSet = new Set(visible.map(n => n.id));
+  for (const id of [...selectedIds]) { if (!visIdSet.has(id)) selectedIds.delete(id); }
+
+  function syncSelectionUI() {
+    for (const [id, el] of Object.entries(nodeEls)) {
+      el.classList.toggle('selected', selectedIds.has(id));
+    }
+    if (selPill) {
+      if (selectedIds.size > 0) {
+        selPill.textContent = `已选 ${selectedIds.size} 张 · 拖任意选中卡一起移动`;
+        selPill.classList.add('show');
+      } else {
+        selPill.classList.remove('show');
+      }
+    }
+  }
+
+  vp.oncontextmenu = e => {
+    if (suppressCtxMenu) { e.preventDefault(); suppressCtxMenu = false; }
+  };
 
   vp.ondblclick = e => {
     if (e.target !== stage && e.target !== vp) return;
     const rect = stage.getBoundingClientRect();
     const x = Math.max(20, Math.round((e.clientX - rect.left) / canvasZoom - 140));
-    const y = Math.max(60, Math.round((e.clientY - rect.top) / canvasZoom - 40));
+    const y = Math.max(20, Math.round((e.clientY - rect.top) / canvasZoom - 40));
     const title = prompt('在白板此处秒贴一张便签（输入任务标题）：');
     if (title && title.trim()) quickAddSticky(title, '', x, y);
   };
 
-  // Drag empty canvas to pan (Miro hand pan) + Ctrl+wheel zoom
+  // Left-drag empty canvas = Windows marquee multi-select; Right/Middle/Space+Left drag = hand pan
   vp.onmousedown = e => {
-    if (e.target !== stage && e.target !== vp) return;
-    if (e.button !== 0 && e.button !== 1) return;
+    if (e.target !== stage && e.target !== vp && e.target !== svg) return;
+    const wantPan = (e.button === 1) || (e.button === 2) || (e.button === 0 && spacePanDown);
+    if (wantPan) {
+      e.preventDefault();
+      vp.classList.add('panning');
+      const sx = e.clientX, sy = e.clientY, sl = vp.scrollLeft, st = vp.scrollTop;
+      let panned = false;
+      const onMove = ev => {
+        if (!panned && (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3)) panned = true;
+        vp.scrollLeft = sl - (ev.clientX - sx);
+        vp.scrollTop = st - (ev.clientY - sy);
+      };
+      const onUp = () => {
+        if (e.button === 2 && panned) suppressCtxMenu = true;
+        vp.classList.remove('panning');
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      return;
+    }
+    if (e.button !== 0) return;
     e.preventDefault();
-    vp.classList.add('panning');
-    const sx = e.clientX, sy = e.clientY, sl = vp.scrollLeft, st = vp.scrollTop;
-    const onMove = ev => { vp.scrollLeft = sl - (ev.clientX - sx); vp.scrollTop = st - (ev.clientY - sy); };
-    const onUp = () => { vp.classList.remove('panning'); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    const rect = stage.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / canvasZoom;
+    const sy = (e.clientY - rect.top) / canvasZoom;
+    const additive = e.ctrlKey || e.shiftKey;
+    const baseSel = additive ? new Set(selectedIds) : new Set();
+    if (!additive) { selectedIds.clear(); syncSelectionUI(); }
+    let draggingBox = false;
+
+    const onMove = ev => {
+      const r = stage.getBoundingClientRect();
+      const cx = (ev.clientX - r.left) / canvasZoom;
+      const cy = (ev.clientY - r.top) / canvasZoom;
+      if (!draggingBox && Math.abs(cx - sx) < 4 && Math.abs(cy - sy) < 4) return;
+      draggingBox = true;
+      const x1 = Math.min(sx, cx), y1 = Math.min(sy, cy);
+      const x2 = Math.max(sx, cx), y2 = Math.max(sy, cy);
+      selBox.style.display = 'block';
+      selBox.style.left = x1 + 'px';
+      selBox.style.top = y1 + 'px';
+      selBox.style.width = (x2 - x1) + 'px';
+      selBox.style.height = (y2 - y1) + 'px';
+
+      const nextSel = new Set(baseSel);
+      for (const n of visible) {
+        const p = pos[n.id], el = nodeEls[n.id];
+        if (!p || !el) continue;
+        const nw = el.offsetWidth || 208, nh = el.offsetHeight || 110;
+        if (p.x < x2 && p.x + nw > x1 && p.y < y2 && p.y + nh > y1) {
+          nextSel.add(n.id);
+        }
+      }
+      selectedIds = nextSel;
+      syncSelectionUI();
+    };
+    const onUp = () => {
+      selBox.style.display = 'none';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (draggingBox && selectedIds.size > 1) {
+        toast(`已框选 ${selectedIds.size} 张便签，按住任意一张可一起拖动`);
+      }
+    };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
@@ -1538,7 +1641,7 @@ function renderCanvas(board, visible, changedIds) {
   for (const n of visible) {
     const wrap = document.createElement('div');
     const isLive = Boolean(n.running && n.col !== 'done');
-    wrap.className = `canvas-node${isCardCompact(n) ? ' is-compact' : ''}${isLive ? ' is-live-node' : ''}${linkSourceId === n.id ? ' linking-src' : ''}`;
+    wrap.className = `canvas-node${isCardCompact(n) ? ' is-compact' : ''}${isLive ? ' is-live-node' : ''}${selectedIds.has(n.id) ? ' selected' : ''}${linkSourceId === n.id ? ' linking-src' : ''}`;
     wrap.style.left = pos[n.id].x + 'px';
     wrap.style.top = pos[n.id].y + 'px';
     const card = buildCard(n, { multiProj, changed: changedIds.has(n.id), canvas: true });
@@ -1546,6 +1649,7 @@ function renderCanvas(board, visible, changedIds) {
     nodeEls[n.id] = wrap;
 
     wrap.onmousedown = e => {
+      if (e.button !== 0) return;
       if (e.target.closest('button') || e.target.closest('.stage-pill')) return;
       if (linkMode) {
         e.preventDefault();
@@ -1561,23 +1665,49 @@ function renderCanvas(board, visible, changedIds) {
         return;
       }
       e.preventDefault();
+      if (e.ctrlKey || e.shiftKey) {
+        if (selectedIds.has(n.id)) selectedIds.delete(n.id); else selectedIds.add(n.id);
+        syncSelectionUI();
+        if (!selectedIds.has(n.id)) return;
+      } else if (!selectedIds.has(n.id)) {
+        if (selectedIds.size > 0) { selectedIds.clear(); syncSelectionUI(); }
+      }
+
+      const dragIds = selectedIds.has(n.id)
+        ? [...selectedIds].filter(id => pos[id] && nodeEls[id])
+        : [n.id];
+      const origins = {};
+      let minOrigX = Infinity, minOrigY = Infinity;
+      for (const id of dragIds) {
+        origins[id] = { x: pos[id].x, y: pos[id].y };
+        if (pos[id].x < minOrigX) minOrigX = pos[id].x;
+        if (pos[id].y < minOrigY) minOrigY = pos[id].y;
+      }
+
       const startX = e.clientX, startY = e.clientY;
-      const origX = pos[n.id].x, origY = pos[n.id].y;
       let moved = false;
-      wrap.style.zIndex = 12;
-      wrap.classList.add('dragging');
+      for (const id of dragIds) {
+        nodeEls[id].style.zIndex = 14;
+        nodeEls[id].classList.add('dragging');
+      }
       const onMove = ev => {
         if (!moved && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - startY) < 3) return;
         moved = true;
-        pos[n.id].x = Math.max(10, Math.round(origX + (ev.clientX - startX) / canvasZoom));
-        pos[n.id].y = Math.max(14, Math.round(origY + (ev.clientY - startY) / canvasZoom));
-        wrap.style.left = pos[n.id].x + 'px';
-        wrap.style.top = pos[n.id].y + 'px';
+        const dx = Math.max(10 - minOrigX, Math.round((ev.clientX - startX) / canvasZoom));
+        const dy = Math.max(14 - minOrigY, Math.round((ev.clientY - startY) / canvasZoom));
+        for (const id of dragIds) {
+          pos[id].x = origins[id].x + dx;
+          pos[id].y = origins[id].y + dy;
+          nodeEls[id].style.left = pos[id].x + 'px';
+          nodeEls[id].style.top = pos[id].y + 'px';
+        }
         drawEdges();
       };
       const onUp = () => {
-        wrap.style.zIndex = 5;
-        wrap.classList.remove('dragging');
+        for (const id of dragIds) {
+          nodeEls[id].style.zIndex = nodeEls[id].classList.contains('is-live-node') ? 8 : 5;
+          nodeEls[id].classList.remove('dragging');
+        }
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         if (moved) persist();
@@ -1587,6 +1717,7 @@ function renderCanvas(board, visible, changedIds) {
     };
     stage.appendChild(wrap);
   }
+  syncSelectionUI();
   drawEdges();
 }
 
@@ -1831,15 +1962,34 @@ document.querySelectorAll('.cdot').forEach(btn => {
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
   if (e.key === 'Escape') {
-    closeDrawer(); linkMode = ''; linkSourceId = null;
+    closeDrawer(); linkMode = ''; linkSourceId = null; selectedIds.clear();
     if (document.getElementById('noteModal').open) document.getElementById('noteModal').close();
     if (document.getElementById('settingsModal').open) document.getElementById('settingsModal').close();
     render();
   }
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.code === 'Space' && viewMode === 'canvas') {
+    e.preventDefault();
+    spacePanDown = true;
+    const vp = document.getElementById('canvasVp');
+    if (vp) vp.classList.add('space-pan');
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && viewMode === 'canvas') {
+    e.preventDefault();
+    selectedIds = new Set(getFilteredNotes().map(n => n.id));
+    render();
+    toast(`已全选 ${selectedIds.size} 张便签`);
+  }
   if (e.key === '/') { e.preventDefault(); document.getElementById('searchInput').focus(); }
   if (e.key.toLowerCase() === 'n') { e.preventDefault(); openModal(); }
   if (e.key.toLowerCase() === 's') { e.preventDefault(); openSettings(); }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'Space') {
+    spacePanDown = false;
+    const vp = document.getElementById('canvasVp');
+    if (vp) vp.classList.remove('space-pan');
+  }
 });
 
 loadState();
