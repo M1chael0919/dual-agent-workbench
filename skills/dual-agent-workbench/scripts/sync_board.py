@@ -2,6 +2,8 @@
 """Scan .ai-tasks/<slug>/ folders, emit board_data.js (with 01-04 docs & timestamps), and auto-create board.html."""
 import argparse
 import json
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -60,6 +62,11 @@ BOARD_HTML = r"""<!DOCTYPE html>
     --pre-ink: #f6f3ec;
     --edge-color: #2c5f8a;
     --edge-parallel: #a16207;
+    --run-bg: #fff5d6;
+    --run-ink: #92400e;
+    --run-border: #eab308;
+    --run-dot: #d97706;
+    --run-ring: rgba(217, 119, 6, 0.42);
     --shadow: 0 6px 16px rgba(36, 34, 31, 0.10);
     --shadow-hover: 0 10px 22px rgba(36, 34, 31, 0.15);
   }
@@ -106,6 +113,11 @@ BOARD_HTML = r"""<!DOCTYPE html>
     --code-bg: #eef2f6;
     --edge-color: #2563eb;
     --edge-parallel: #7c3aed;
+    --run-bg: #fef3c7;
+    --run-ink: #92400e;
+    --run-border: #f59e0b;
+    --run-dot: #d97706;
+    --run-ring: rgba(245, 158, 11, 0.42);
     --shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
     --shadow-hover: 0 10px 24px rgba(15, 23, 42, 0.11);
   }
@@ -160,6 +172,11 @@ BOARD_HTML = r"""<!DOCTYPE html>
     --pre-ink: #e2e8f0;
     --edge-color: #6cb4f5;
     --edge-parallel: #c084fc;
+    --run-bg: #3b2d10;
+    --run-ink: #fcd34d;
+    --run-border: #b45309;
+    --run-dot: #f59e0b;
+    --run-ring: rgba(245, 158, 11, 0.50);
     --shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
     --shadow-hover: 0 12px 26px rgba(0, 0, 0, 0.52);
   }
@@ -214,6 +231,22 @@ BOARD_HTML = r"""<!DOCTYPE html>
     background: #ffe3ea; color: #a61e3c; border: 1px solid #f2b4c3; display: none;
   }
   .attn-badge.show { display: inline-block; }
+  .run-badge {
+    font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+    background: var(--run-bg); color: var(--run-ink); border: 1px solid var(--run-border);
+    display: none; align-items: center; gap: 5px; cursor: pointer;
+  }
+  .run-badge.show { display: inline-flex; }
+  .run-badge.active { box-shadow: 0 0 0 2px var(--run-ring); }
+  .live-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--run-dot); animation: livePulse 1.6s infinite; flex-shrink: 0;
+  }
+  @keyframes livePulse {
+    0% { box-shadow: 0 0 0 0 var(--run-ring); transform: scale(1); }
+    65% { box-shadow: 0 0 0 6px rgba(217,119,6,0); transform: scale(1.12); }
+    100% { box-shadow: 0 0 0 0 rgba(217,119,6,0); transform: scale(1); }
+  }
   .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .search-box {
     border: 1px solid var(--border); background: var(--input-bg); color: var(--ink);
@@ -331,6 +364,19 @@ BOARD_HTML = r"""<!DOCTYPE html>
     border: 1px solid var(--note-border);
   }
   .note:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+  .note.is-running { box-shadow: 0 0 0 2.5px var(--run-ring), var(--shadow); }
+  .note.is-running:hover { box-shadow: 0 0 0 2.5px var(--run-ring), var(--shadow-hover); }
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+    background: var(--run-bg); color: var(--run-ink); border: 1px solid var(--run-border);
+  }
+  .live-step {
+    display: flex; align-items: center; gap: 6px; font-size: 11.4px; font-weight: 600;
+    color: var(--run-ink); background: var(--run-bg); border: 1px solid var(--run-border);
+    border-radius: 7px; padding: 4px 8px; margin: 0 0 8px; line-height: 1.35;
+  }
+  .live-step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note.flash { animation: pulse 1.2s ease; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 4px rgba(44,95,138,0.45); } 100% { box-shadow: var(--shadow); } }
   .note.yellow { background: var(--yellow); }
@@ -521,6 +567,7 @@ BOARD_HTML = r"""<!DOCTYPE html>
       <span id="boardTitle">📌 双 Agent 便签看板</span>
       <span class="sync-badge" id="syncBadge">等待数据</span>
       <button class="mode-chip" id="modeChip" onclick="openSettings()" title="点击切换布局模式或看板风格">🧩 自由白板 · 暖色便签 ▾</button>
+      <button class="run-badge" id="runBadge" onclick="toggleRunningFilter()" title="点击只看正在进行的任务"></button>
       <span class="attn-badge" id="attnBadge"></span>
     </h1>
     <p>1 张便签 = 1 条基线分支 = 1 写手 + 1 只读审查 · 按住卡片任意处拖动 · 双击卡片看 01~04 详情 · 快捷键：/ 搜索 · N 新建 · S 设置 · Esc 关闭</p>
@@ -730,6 +777,7 @@ let viewMode = readJson(VIEW_MODE_KEY, 'canvas');
 let themeMode = readJson(THEME_KEY, 'warm');
 let filterColor = 'all';
 let filterProject = 'all';
+let filterRunningOnly = false;
 let showAllDone = false;
 let autoSyncOn = readJson(AUTOSYNC_KEY, true);
 let canvasZoom = 1.0;
@@ -787,6 +835,8 @@ function loadState() {
       col: colOverrides[id] ? normCol(colOverrides[id]) : normCol(n.col),
       color: normColor(n.color),
       blocked: Boolean(n.blocked) || normColor(n.color) === 'pink',
+      running: (n.running === true) || ((colOverrides[id] ? normCol(colOverrides[id]) : normCol(n.col)) === 'discuss' && n.running !== false),
+      progress: String(n.progress || n.current_step || '').trim(),
       branch: n.branch || '',
       roles: normRoles(n.roles),
       desc: n.desc || n.summary || '',
@@ -809,6 +859,17 @@ function loadState() {
   }
   document.getElementById('syncBadge').textContent =
     window.BOARD_SYNCED_AT ? `已同步 ${window.BOARD_SYNCED_AT.slice(5)}` : '已加载';
+
+  const runCnt = notes.filter(n => n.running && n.col !== 'done').length;
+  const runEl = document.getElementById('runBadge');
+  if (runCnt > 0) {
+    runEl.innerHTML = `<i class="live-dot"></i>${runCnt} 项干活中${filterRunningOnly ? '（仅看）' : ''}`;
+    runEl.classList.add('show');
+    runEl.classList.toggle('active', filterRunningOnly);
+  } else {
+    filterRunningOnly = false;
+    runEl.classList.remove('show', 'active');
+  }
 
   const needAttn = notes.filter(n => n.blocked || n.col === 'review').length;
   const attnEl = document.getElementById('attnBadge');
@@ -876,12 +937,24 @@ function setAutoSync(on) {
   toast(autoSyncOn ? '已开启 5 秒自动热更新' : '已暂停自动热更新');
 }
 
+function toggleRunningFilter() {
+  filterRunningOnly = !filterRunningOnly;
+  const runEl = document.getElementById('runBadge');
+  if (runEl) {
+    const runCnt = notes.filter(n => n.running && n.col !== 'done').length;
+    runEl.innerHTML = `<i class="live-dot"></i>${runCnt} 项干活中${filterRunningOnly ? '（仅看）' : ''}`;
+    runEl.classList.toggle('active', filterRunningOnly);
+  }
+  render();
+}
+
 function getFilteredNotes() {
   const kw = document.getElementById('searchInput').value.trim().toLowerCase();
   return notes.filter(n => {
+    if (filterRunningOnly && !(n.running && n.col !== 'done')) return false;
     if (filterProject !== 'all' && n.project !== filterProject) return false;
     if (filterColor !== 'all' && normColor(n.color) !== filterColor) return false;
-    if (kw && !(n.title + ' ' + n.branch + ' ' + n.desc + ' ' + n.slug + ' ' + n.project).toLowerCase().includes(kw)) return false;
+    if (kw && !(n.title + ' ' + n.branch + ' ' + n.desc + ' ' + n.progress + ' ' + n.slug + ' ' + n.project).toLowerCase().includes(kw)) return false;
     return true;
   });
 }
@@ -906,8 +979,9 @@ function formatSummaryHtml(text) {
 
 function buildCard(n, opts = {}) {
   const { multiProj = false, changed = false, compact = false, canvas = false } = opts;
+  const isLive = Boolean(n.running && n.col !== 'done');
   const card = document.createElement('article');
-  card.className = `note ${normColor(n.color)}${changed ? ' flash' : ''}`;
+  card.className = `note ${normColor(n.color)}${isLive ? ' is-running' : ''}${changed ? ' flash' : ''}`;
   if (!canvas) {
     card.draggable = true;
     card.ondragstart = e => e.dataTransfer.setData('text/plain', n.id);
@@ -916,6 +990,8 @@ function buildCard(n, opts = {}) {
   let badgeHtml = '';
   if (n.blocked || normColor(n.color) === 'pink') {
     badgeHtml = `<span class="intervene-pill">🙋 待我拍板</span>`;
+  } else if (isLive) {
+    badgeHtml = `<span class="live-pill"><i class="live-dot"></i>干活中</span>`;
   } else if (n.col === 'review') {
     badgeHtml = `<span class="intervene-pill review">👀 待复核</span>`;
   } else if (canvas) {
@@ -943,6 +1019,7 @@ function buildCard(n, opts = {}) {
       <div class="note-title">${escapeHtml(n.title)}</div>
       ${badgeHtml}
     </div>
+    ${isLive && n.progress ? `<div class="live-step" title="${escapeAttr(n.progress)}"><i class="live-dot"></i><span>${escapeHtml(n.progress)}</span></div>` : ''}
     ${n.desc ? `<div class="note-desc" title="按住拖动位置，双击查看完整技术细节">${formatSummaryHtml(n.desc)}</div>` : ''}
     ${compact ? '' : `<div class="stages">${stageHtml}</div>`}
     <div class="note-actions">
@@ -1622,7 +1699,7 @@ function importJSON(e) {
 
 function snapshotSigs() {
   const map = {};
-  for (const n of notes) map[n.id] = `${n.col}|${n.updated_at}|${n.desc}|${(n.files||[]).join(',')}`;
+  for (const n of notes) map[n.id] = `${n.col}|${n.running}|${n.progress}|${n.updated_at}|${n.desc}|${(n.files||[]).join(',')}`;
   return map;
 }
 function pollData() {
@@ -1735,8 +1812,14 @@ def collect_notes(root: Path, project: str = ""):
             except Exception:
                 meta = {}
         col = meta.get("col") or infer_col(d)
+        status_str = str(meta.get("status", "")).lower()
+        if "running" in meta:
+            running = bool(meta.get("running")) and col != "done"
+        else:
+            running = (col == "discuss" or status_str in ("running", "active", "in_progress")) and col != "done"
+        progress = str(meta.get("progress") or meta.get("current_step") or "").strip()
         color = meta.get("color") or (
-            "green" if col == "done" else ("blue" if col == "discuss" else "yellow")
+            "green" if col == "done" else ("yellow" if running else ("blue" if col == "discuss" else "yellow"))
         )
         docs = {}
         doc_times = {}
@@ -1759,6 +1842,8 @@ def collect_notes(root: Path, project: str = ""):
             "col": col,
             "color": color,
             "blocked": bool(meta.get("blocked", False)),
+            "running": running,
+            "progress": progress,
             "branch": meta.get("branch", ""),
             "roles": meta.get("roles", "主笔 → 只读审查"),
             "desc": summary,
@@ -1794,10 +1879,28 @@ def emit_board(root: Path, notes: list, project: str, force_html: bool = False):
     return out, board_html
 
 
+def sync_unified_hub(current_root: Path):
+    if current_root.name == "ai-tasks-hub":
+        return
+    candidates = [
+        Path.home() / ".gemini" / "config" / "skills" / "dual-agent-workbench" / "scripts" / "sync_all_boards.py",
+        Path(__file__).resolve().parent / "sync_all_boards.py",
+    ]
+    for script in candidates:
+        if script.exists():
+            try:
+                subprocess.run([sys.executable, str(script)], check=False, timeout=8,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+            return
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=ROOT, help="Target .ai-tasks directory")
     ap.add_argument("--force-html", action="store_true", help="Overwrite existing board.html")
+    ap.add_argument("--no-hub", action="store_true", help="Skip refreshing unified ai-tasks-hub board")
     args = ap.parse_args()
 
     root = args.root.resolve()
@@ -1805,6 +1908,8 @@ def main():
     notes = collect_notes(root, project=project)
     out, board_html = emit_board(root, notes, project, force_html=args.force_html)
     print(f"Synced {len(notes)} task(s) -> {out} (board.html ready: {board_html})")
+    if not args.no_hub:
+        sync_unified_hub(root)
 
 
 if __name__ == "__main__":
