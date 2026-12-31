@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DOC_FILES = ("01_context.md", "02_plan.md", "03_review.md", "04_delivery.md")
+IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}
 MAX_DOC_CHARS = 40000
 
 BOARD_HTML = r"""<!DOCTYPE html>
@@ -437,6 +438,85 @@ BOARD_HTML = r"""<!DOCTYPE html>
     display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
     white-space: pre-wrap; word-break: break-word;
   }
+  .note-thumb {
+    position: relative; margin: 0 0 8px; border-radius: 8px; overflow: hidden;
+    border: 1px solid var(--border); background: var(--surface); cursor: zoom-in;
+    height: 102px; display: flex; align-items: center; justify-content: center;
+  }
+  .note-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .note-thumb.is-svg img { object-fit: contain; padding: 4px; background: #ffffff; }
+  .note-thumb-cap {
+    position: absolute; left: 6px; bottom: 5px; max-width: calc(100% - 56px);
+    font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    background: rgba(20, 24, 32, 0.76); color: #fff; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; backdrop-filter: blur(4px);
+  }
+  .note-thumb-cnt {
+    position: absolute; right: 6px; bottom: 5px;
+    font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+    background: rgba(20, 24, 32, 0.78); color: #fff;
+  }
+  .mini-img-pill {
+    font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    cursor: pointer; white-space: nowrap;
+  }
+  .mini-img-pill:hover { background: var(--accent); color: #fff; }
+  .media-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px; margin-top: 10px;
+  }
+  .media-card {
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    background: var(--surface-2); cursor: zoom-in; transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .media-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+  .media-card-img {
+    height: 175px; background: var(--surface); display: flex; align-items: center; justify-content: center;
+    border-bottom: 1px solid var(--border-soft); overflow: hidden;
+  }
+  .media-card-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .media-card-img.is-svg { background: #ffffff; }
+  .media-card-img.is-svg img { object-fit: contain; padding: 8px; }
+  .media-card-cap {
+    padding: 8px 10px; font-size: 12px; color: var(--ink); font-weight: 600;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .media-kind {
+    font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .md-fig {
+    margin: 10px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    background: var(--surface-2); cursor: zoom-in;
+  }
+  .md-fig img { width: 100%; max-height: 360px; object-fit: contain; display: block; background: #fff; }
+  .md-fig figcaption { padding: 6px 10px; font-size: 11.8px; color: var(--muted); }
+  .lightbox {
+    position: fixed; inset: 0; z-index: 95; background: rgba(10, 14, 22, 0.86);
+    backdrop-filter: blur(4px); display: none; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px;
+  }
+  .lightbox.open { display: flex; }
+  .lb-stage {
+    position: relative; max-width: 92vw; max-height: 78vh; display: flex;
+    align-items: center; justify-content: center;
+  }
+  .lb-stage img {
+    max-width: 90vw; max-height: 76vh; border-radius: 10px; background: #ffffff;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55); object-fit: contain;
+  }
+  .lb-bar {
+    margin-top: 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: rgba(22, 29, 39, 0.92); color: #f1f5f9; padding: 8px 16px;
+    border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); font-size: 13px;
+  }
+  .lb-bar button {
+    background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.22);
+    padding: 4px 10px; font-size: 12px;
+  }
+  .lb-bar button:hover { background: rgba(255,255,255,0.24); }
   .canvas-node.dragging, .canvas-node.dragging .note { cursor: grabbing; }
   .note-meta-foot {
     display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; overflow: hidden;
@@ -774,6 +854,19 @@ BOARD_HTML = r"""<!DOCTYPE html>
   </div>
 </dialog>
 
+<div id="lightbox" class="lightbox" onclick="if(event.target===this)closeLightbox()">
+  <div class="lb-stage">
+    <img id="lbImg" src="" alt="" />
+  </div>
+  <div class="lb-bar">
+    <button onclick="stepLightbox(-1)">‹ 上一张</button>
+    <span id="lbCaption"></span>
+    <span id="lbCount" style="font-family:monospace;opacity:0.8;"></span>
+    <button onclick="stepLightbox(1)">下一张 ›</button>
+    <button onclick="closeLightbox()">✕ 关闭</button>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script src="./board_data.js"></script>
@@ -823,6 +916,8 @@ let knownSignatures = {};
 let notes = [];
 let activeDrawerId = null;
 let activeDrawerTab = null;
+let lightboxItems = [];
+let lightboxIdx = 0;
 
 function normCol(c) {
   const v = String(c || 'todo').toLowerCase();
@@ -878,6 +973,8 @@ function loadState() {
       files,
       docs: n.docs || {},
       doc_times: n.doc_times || {},
+      images: Array.isArray(n.images) ? n.images : [],
+      task_dir_uri: n.task_dir_uri || '',
       depends_on: Array.isArray(n.depends_on) ? n.depends_on : (n.depends_on ? [n.depends_on] : []),
       related: Array.isArray(n.related) ? n.related : (n.related ? [n.related] : []),
       links: Array.isArray(n.links) ? n.links : [],
@@ -1054,6 +1151,9 @@ function buildCard(n, opts = {}) {
   };
   if (isCompactDone) {
     const oneLine = String(n.desc || '').replace(/\n+/g, ' ');
+    const imgCount = (n.images || []).length;
+    const imgBadge = imgCount
+      ? `<span class="mini-img-pill" onclick="event.stopPropagation();openDrawer('${escapeAttr(n.id)}','media')" title="查看 ${imgCount} 张架构/结果图">🖼 ${imgCount}</span>` : '';
     card.innerHTML = `
       <div class="note-head">
         <div class="note-title">${escapeHtml(n.title)}</div>
@@ -1064,11 +1164,25 @@ function buildCard(n, opts = {}) {
         <div class="note-meta-foot">
           ${multiProj && n.project ? `<span class="tag proj">${escapeHtml(n.project)}</span>` : ''}
           ${shortTime ? `<span class="note-time">${escapeHtml(shortTime)}</span>` : ''}
+          ${imgBadge}
         </div>
         <span class="note-time" style="opacity:0.75;">双击看细节</span>
       </div>
     `;
     return card;
+  }
+  const imgs = n.images || [];
+  let thumbHtml = '';
+  if (imgs.length) {
+    const first = imgs[0];
+    const isSvg = /\.svg(\?|$)/i.test(first.src || '');
+    const kindIcon = first.kind === 'arch' ? '📐 ' : '📊 ';
+    thumbHtml = `
+      <div class="note-thumb${isSvg ? ' is-svg' : ''}" onclick="event.stopPropagation();openNoteLightbox('${escapeAttr(n.id)}',0)" title="点击放大查看高清图">
+        <img src="${escapeAttr(first.src)}" alt="${escapeAttr(first.caption || '')}" loading="lazy" />
+        <span class="note-thumb-cap">${kindIcon}${escapeHtml(first.caption || '关键图表')}</span>
+        ${imgs.length > 1 ? `<span class="note-thumb-cnt">+${imgs.length}</span>` : ''}
+      </div>`;
   }
   card.innerHTML = `
     <div class="note-head">
@@ -1076,6 +1190,7 @@ function buildCard(n, opts = {}) {
       ${badgeHtml}
     </div>
     ${isLive && n.progress ? `<div class="live-step" title="${escapeAttr(n.progress)}"><i class="live-dot"></i><span>${escapeHtml(n.progress)}</span></div>` : ''}
+    ${thumbHtml}
     ${n.desc ? `<div class="note-desc" title="按住拖动位置，双击查看完整技术细节">${formatSummaryHtml(n.desc)}</div>` : ''}
     ${compact ? '' : `<div class="stages">${stageHtml}</div>`}
     <div class="note-actions">
@@ -1375,8 +1490,9 @@ function computeGraphLayout(visible) {
     let curY = baseY;
     for (let r = 0; r < maxRows; r++) {
       rowY.push(curY);
+      const anyTall = cols.some(c => c[r] && !isCardCompact(c[r]) && (c[r].images || []).length > 0);
       const anyFull = cols.some(c => c[r] && !isCardCompact(c[r]));
-      curY += anyFull ? 275 : 146;
+      curY += anyTall ? 375 : (anyFull ? 275 : 146);
     }
 
     for (let lv = 0; lv <= maxLayer; lv++) {
@@ -1650,7 +1766,7 @@ function renderCanvas(board, visible, changedIds) {
 
     wrap.onmousedown = e => {
       if (e.button !== 0) return;
-      if (e.target.closest('button') || e.target.closest('.stage-pill')) return;
+      if (e.target.closest('button') || e.target.closest('.stage-pill') || e.target.closest('.note-thumb') || e.target.closest('.mini-img-pill')) return;
       if (linkMode) {
         e.preventDefault();
         if (!linkSourceId) {
@@ -1741,8 +1857,48 @@ function render(changedIds = new Set()) {
   else renderKanban(board, visible, changedIds);
 }
 
-/* Lightweight offline Markdown renderer */
-function renderMarkdown(md) {
+function resolveImgSrc(raw, baseUri) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^(https?:|file:|data:)/i.test(s)) return s;
+  if (/^[a-zA-Z]:[\\/]/.test(s)) return 'file:///' + s.replace(/\\/g, '/');
+  if (baseUri) return baseUri.replace(/\/+$/, '') + '/' + s.replace(/^\.?\//, '');
+  return s;
+}
+
+function openLightboxList(items, idx = 0) {
+  if (!items || !items.length) return;
+  lightboxItems = items;
+  lightboxIdx = Math.max(0, Math.min(idx, items.length - 1));
+  renderLightbox();
+  document.getElementById('lightbox').classList.add('open');
+}
+function openNoteLightbox(noteId, idx = 0) {
+  const n = notes.find(x => x.id === noteId);
+  if (!n || !(n.images || []).length) return;
+  openLightboxList(n.images, idx);
+}
+function openSingleLightbox(src, caption = '') {
+  openLightboxList([{ src, caption }], 0);
+}
+function renderLightbox() {
+  const item = lightboxItems[lightboxIdx];
+  if (!item) return;
+  document.getElementById('lbImg').src = item.src;
+  document.getElementById('lbCaption').textContent = item.caption || '图表预览';
+  document.getElementById('lbCount').textContent = `${lightboxIdx + 1} / ${lightboxItems.length}`;
+}
+function stepLightbox(delta) {
+  if (lightboxItems.length <= 1) return;
+  lightboxIdx = (lightboxIdx + delta + lightboxItems.length) % lightboxItems.length;
+  renderLightbox();
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+
+/* Lightweight offline Markdown renderer (supports inline images) */
+function renderMarkdown(md, baseUri = '') {
   if (!md) return '<p style="color:var(--muted);">该阶段文档尚未落盘。</p>';
   let src = escapeHtml(md).replace(/\r\n/g, '\n');
   const blocks = [];
@@ -1756,6 +1912,14 @@ function renderMarkdown(md) {
     if (/^@@BLOCK\d+@@$/.test(line.trim())) {
       if (inUl) { html += '</ul>'; inUl = false; }
       html += line.trim(); continue;
+    }
+    const imgM = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgM) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      const alt = imgM[1] || '图表';
+      const url = resolveImgSrc(imgM[2], baseUri);
+      html += `<figure class="md-fig" onclick="openSingleLightbox('${escapeAttr(url)}','${escapeAttr(alt)}')"><img src="${escapeAttr(url)}" alt="${escapeAttr(alt)}" /><figcaption>🖼 ${alt}（点击放大）</figcaption></figure>`;
+      continue;
     }
     let s = line.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     if (/^###\s+/.test(s)) { if (inUl) { html += '</ul>'; inUl = false; } html += `<h3>${s.replace(/^###\s+/, '')}</h3>`; }
@@ -1812,20 +1976,42 @@ function openDrawer(id, preferredFile = null) {
   document.getElementById('drawer').classList.add('open');
 }
 
+function buildMediaGalleryHtml(n) {
+  const imgs = n.images || [];
+  if (!imgs.length) return '<p style="color:var(--muted);">暂无架构图或关键结果图。可将 .svg / .png / .jpg 放入该任务的 assets/ 目录后自动展示。</p>';
+  return `<div class="media-grid">` + imgs.map((im, idx) => {
+    const isSvg = /\.svg(\?|$)/i.test(im.src || '');
+    const kindLabel = im.kind === 'arch' ? '📐 架构图' : '📊 结果图';
+    return `<div class="media-card" onclick="openNoteLightbox('${escapeAttr(n.id)}',${idx})">
+      <div class="media-card-img${isSvg ? ' is-svg' : ''}"><img src="${escapeAttr(im.src)}" alt="${escapeAttr(im.caption || '')}" /></div>
+      <div class="media-card-cap"><span>${escapeHtml(im.caption || '图表 ' + (idx + 1))}</span><span class="media-kind">${kindLabel}</span></div>
+    </div>`;
+  }).join('') + `</div>`;
+}
+
 function drawDrawerTab(n) {
   const tabsEl = document.getElementById('dTabs');
-  const allTabs = [{ file: 'summary', label: '摘要总览' }, ...STAGES];
+  const imgs = n.images || [];
+  const allTabs = [
+    { file: 'summary', label: '摘要总览' },
+    ...(imgs.length ? [{ file: 'media', label: `🖼 图表与架构 (${imgs.length})` }] : []),
+    ...STAGES
+  ];
   tabsEl.innerHTML = allTabs.map(t => {
-    const has = t.file === 'summary' || Boolean(n.docs && n.docs[t.file]);
+    const has = t.file === 'summary' || t.file === 'media' || Boolean(n.docs && n.docs[t.file]);
     const cls = `dtab${has ? ' has' : ''}${activeDrawerTab === t.file ? ' active' : ''}`;
-    return `<button class="${cls}" onclick="switchDrawerTab('${t.file}')">${t.label}${t.file !== 'summary' ? (has ? ' ✓' : '') : ''}</button>`;
+    const tick = (t.file !== 'summary' && t.file !== 'media' && has) ? ' ✓' : '';
+    return `<button class="${cls}" onclick="switchDrawerTab('${t.file}')">${t.label}${tick}</button>`;
   }).join('');
 
   const body = document.getElementById('dBody');
   if (activeDrawerTab === 'summary') {
-    body.innerHTML = `<h2>任务摘要</h2><p style="white-space:pre-wrap;">${escapeHtml(n.desc || '暂无摘要')}</p>`;
+    body.innerHTML = `<h2>任务摘要</h2><p style="white-space:pre-wrap;">${formatSummaryHtml(n.desc || '暂无摘要')}</p>` +
+      (imgs.length ? `<h2>关键图表与架构</h2>${buildMediaGalleryHtml(n)}` : '');
+  } else if (activeDrawerTab === 'media') {
+    body.innerHTML = `<h2>架构图与关键结果图（点击任意图全屏放大）</h2>${buildMediaGalleryHtml(n)}`;
   } else {
-    body.innerHTML = renderMarkdown((n.docs || {})[activeDrawerTab] || '');
+    body.innerHTML = renderMarkdown((n.docs || {})[activeDrawerTab] || '', n.task_dir_uri || '');
   }
 }
 function switchDrawerTab(file) {
@@ -1922,7 +2108,7 @@ function importJSON(e) {
 
 function snapshotSigs() {
   const map = {};
-  for (const n of notes) map[n.id] = `${n.col}|${n.running}|${n.progress}|${n.updated_at}|${n.desc}|${(n.files||[]).join(',')}`;
+  for (const n of notes) map[n.id] = `${n.col}|${n.running}|${n.progress}|${n.updated_at}|${n.desc}|${(n.files||[]).join(',')}|${(n.images||[]).length}`;
   return map;
 }
 function pollData() {
@@ -1961,6 +2147,12 @@ document.querySelectorAll('.cdot').forEach(btn => {
 });
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
+  const lbOpen = document.getElementById('lightbox').classList.contains('open');
+  if (lbOpen) {
+    if (e.key === 'Escape') { closeLightbox(); return; }
+    if (e.key === 'ArrowLeft') { stepLightbox(-1); return; }
+    if (e.key === 'ArrowRight') { stepLightbox(1); return; }
+  }
   if (e.key === 'Escape') {
     closeDrawer(); linkMode = ''; linkSourceId = null; selectedIds.clear();
     if (document.getElementById('noteModal').open) document.getElementById('noteModal').close();
@@ -2003,7 +2195,11 @@ if (hashParams.get('fit') === '1') setTimeout(fitCanvasToView, 60);
 if (hashParams.get('settings') === '1') openSettings();
 if (hashParams.has('open') && notes.length) {
   const idx = Number(hashParams.get('open')) || 0;
-  if (notes[idx]) openDrawer(notes[idx].id);
+  if (notes[idx]) openDrawer(notes[idx].id, hashParams.get('tab') || null);
+}
+if (hashParams.has('lightbox') && notes.length) {
+  const idx = Number(hashParams.get('lightbox')) || 0;
+  if (notes[idx] && (notes[idx].images || []).length) openNoteLightbox(notes[idx].id, 0);
 }
 setInterval(pollData, 5000);
 </script>
@@ -2039,6 +2235,56 @@ def read_doc(path: Path) -> str:
     return text
 
 
+def collect_images(task_dir: Path, meta: dict) -> list[dict]:
+    items = []
+    seen = set()
+
+    def infer_kind(name: str, cap: str, explicit: str = "") -> str:
+        if explicit in ("arch", "result"):
+            return explicit
+        low = (name + " " + cap).lower()
+        if any(k in low for k in ("arch", "flow", "pipeline", "dag", "架构", "流程", "拓扑")) or name.lower().endswith(".svg"):
+            return "arch"
+        return "result"
+
+    def add_path(fp: Path, caption: str = "", kind: str = ""):
+        if not fp.exists() or not fp.is_file() or fp.suffix.lower() not in IMG_EXTS:
+            return
+        rp = fp.resolve()
+        if rp in seen:
+            return
+        seen.add(rp)
+        cap = caption.strip() or fp.stem.replace("_", " ").replace("-", " ")
+        items.append({
+            "src": rp.as_uri(),
+            "caption": cap,
+            "kind": infer_kind(fp.name, cap, kind),
+        })
+
+    for entry in (meta.get("images") or []):
+        if isinstance(entry, str):
+            raw, cap, kind = entry, "", ""
+        elif isinstance(entry, dict):
+            raw = str(entry.get("src") or entry.get("path") or "")
+            cap = str(entry.get("caption") or entry.get("title") or "")
+            kind = str(entry.get("kind") or "")
+        else:
+            continue
+        if not raw:
+            continue
+        if raw.startswith(("http://", "https://", "file://", "data:")):
+            items.append({"src": raw, "caption": cap or "图表", "kind": infer_kind(raw, cap, kind)})
+        else:
+            p = Path(raw)
+            add_path(p if p.is_absolute() else (task_dir / p), cap, kind)
+
+    for sub in (task_dir, task_dir / "assets", task_dir / "images"):
+        if sub.exists() and sub.is_dir():
+            for fp in sorted(sub.iterdir()):
+                add_path(fp)
+    return items
+
+
 def collect_notes(root: Path, project: str = ""):
     notes = []
     if not root.exists():
@@ -2072,6 +2318,7 @@ def collect_notes(root: Path, project: str = ""):
                 files.append(fname)
                 docs[fname] = read_doc(fp)
                 doc_times[fname] = datetime.fromtimestamp(fp.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        images = collect_images(d, meta)
         summary = meta.get("summary") or first_non_heading(d / "04_delivery.md") or first_non_heading(d / "01_context.md")
         mtime = datetime.fromtimestamp(d.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
         note_id = f"auto:{project}:{d.name}" if project else f"auto:{d.name}"
@@ -2093,6 +2340,8 @@ def collect_notes(root: Path, project: str = ""):
             "files": files,
             "docs": docs,
             "doc_times": doc_times,
+            "images": images,
+            "task_dir_uri": d.resolve().as_uri(),
             "depends_on": meta.get("depends_on") or [],
             "related": meta.get("related") or [],
             "links": meta.get("links") or [],

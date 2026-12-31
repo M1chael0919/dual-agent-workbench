@@ -25,7 +25,7 @@ Distilled from **380 Codex threads (5,393 turns, 2026-07-02 → 2026-12-29)** + 
      - `01_context.md` (P0 goal, live logs/config snapshot, explicit non-goals, human actions during test)
      - `02_plan.md` (first-principles + native-SDK check, <=3 files per micro-step, verification & rollback)
      - `03_review.md` (read-only cross-review output, hard cap: **2 rounds max**)
-     - `04_delivery.md` (tests, ELF/NPU/service verification, backup path, commit/branch)
+     - `04_delivery.md` (tests, ELF/NPU/service verification, backup path, commit/branch); save architecture `.svg` diagrams or key result `.png/.jpg` plots in `.ai-tasks/<slug>/assets/` (and optional `images` in `meta.json`) for board preview.
 3. **Git & Push Hygiene (Hard Personal Preference)**:
    - Always commit with Michael's identity (`user.name=M1chael0919`, `user.email=2956011381@qq.com`).
    - **NEVER put `codex` in branch names** (use clean descriptive names like `feat/patrol-field-YYYYMMDD` or `fix/<issue>`).
